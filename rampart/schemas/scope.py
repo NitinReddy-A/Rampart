@@ -317,6 +317,28 @@ def _bool(v, name: str) -> bool:
     return v
 
 
+# Every key the contract may carry at each level. A key that is not listed here is a
+# typo, and a typo must never be ignored: `paths_exlude` would silently drop an
+# exclusion and widen what the engagement is allowed to touch (fail-closed).
+_TOP_LEVEL_KEYS = (
+    "apiVersion",
+    "kind",
+    "authorization",
+    "scope",
+    "limits",
+    "action_policy",
+    "test_accounts",
+    "notify",
+)
+_NOTIFY_KEYS = ("on_start", "kill_switch_contact")
+
+
+def _notify(raw) -> dict:
+    d = _mapping(raw, "notify")
+    _check_keys(d, _NOTIFY_KEYS, "notify")
+    return d
+
+
 def _check_keys(d: dict, allowed, name: str) -> None:
     unknown = sorted(str(k) for k in d if k not in allowed)
     if unknown:
@@ -340,6 +362,7 @@ class TestAccount:
     @classmethod
     def from_dict(cls, d: dict) -> TestAccount:
         d = _mapping(d, "test_accounts[]")
+        _check_keys(d, ("id", "role", "secret_ref"), "test_accounts[]")
         acct_id = _text(d.get("id"), "test_accounts[].id")
         if not acct_id:
             raise ScopeError("test_accounts[].id is required")
@@ -365,6 +388,7 @@ class HostScope:
         if not host:
             raise ScopeError("scope.in_scope[].host is required")
         name = f"scope.in_scope[{host}]"
+        _check_keys(d, ("host", "ports", "paths_include", "methods"), name)
         raw_ports = d.get("ports")
         if raw_ports is None:
             ports = [443]
@@ -483,13 +507,17 @@ class EngagementScope:
     @classmethod
     def from_dict(cls, d: dict) -> EngagementScope:
         d = _mapping(d, "scope contract")
+        _check_keys(d, _TOP_LEVEL_KEYS, "the scope contract")
         scope = _mapping(d.get("scope"), "scope")
+        _check_keys(scope, ("in_scope", "out_of_scope", "resolved_ip_allowlist"), "scope")
         raw_in = scope.get("in_scope")
         if raw_in is not None and not isinstance(raw_in, list):
             raise ScopeError(f"scope.in_scope must be a list of host entries, got {type(raw_in).__name__}")
         in_scope = [HostScope.from_dict(h) for h in (raw_in or [])]
         out = _mapping(scope.get("out_of_scope"), "scope.out_of_scope")
+        _check_keys(out, ("paths_exclude", "hosts_exclude"), "scope.out_of_scope")
         auth_raw = _mapping(d.get("authorization"), "authorization")
+        _check_keys(auth_raw, ("owner", "authorized_by", "ticket", "attestation", "expires"), "authorization")
         auth = Authorization(
             owner=_text(auth_raw.get("owner"), "authorization.owner"),
             authorized_by=_text(auth_raw.get("authorized_by"), "authorization.authorized_by"),
@@ -519,7 +547,7 @@ class EngagementScope:
             limits=Limits.from_dict(d.get("limits")),
             action_policy=ActionPolicy.from_dict(d.get("action_policy")),
             test_accounts=[TestAccount.from_dict(a) for a in (raw_accts or [])],
-            notify=_mapping(d.get("notify"), "notify"),
+            notify=_notify(d.get("notify")),
         )
 
     # -------------------------------------------------------------- validate
