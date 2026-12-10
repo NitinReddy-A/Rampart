@@ -7,6 +7,26 @@ All notable changes to Rampart are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Request bodies and path parameters are tested, not just query strings.** Web hypotheses were
+  enumerated from query parameters only, so a JSON body on a POST or an identifier inside the
+  path was never fuzzed. Each hypothesis now records where its parameter lives (`param_in`:
+  query, body, path) and the validator fills that location, including path templates such as
+  `/orders/{id}`. Path values are percent-encoded so a payload with a quote or a space still
+  produces a valid request line while a traversal payload still traverses. Hypotheses also carry
+  a tier, and tier-2 classes (stored XSS, second-order SQLi) are recorded but held back unless
+  `--active` is given, with the held-back count logged rather than silently dropped.
+- **Crawled identifiers collapse into path templates.** A crawl saw `/orders/1043` and
+  `/orders/1044` as two unrelated GETs, so no path parameter existed and an IDOR check had
+  nothing to fire on without an OpenAPI spec. Crawled paths now record `/orders/{id}` with the
+  parameter and a concrete example kept, and version, static and asset segments are left alone
+  so unrelated pages do not merge.
+- **Authenticated crawl.** With a test account in the scope, the crawl runs on the engagement
+  session, so pages behind the login are mapped instead of only the anonymous surface. A failed
+  login falls back to the anonymous crawl and says so in the stage log.
+- **Run manifest.** Every run writes `manifest.json` beside its evidence: per stage (recon, dast,
+  sast, exploitation, agents) a status, a duration and a one-line detail, plus counters for
+  endpoints tested, hypotheses, findings, pages crawled, requests denied and whether the scan
+  completed. A run that found nothing is now distinguishable from a run that skipped a stage.
 - **Finding-driven escalation (`--deep`).** A *confirmed* finding now deterministically spawns
   bounded, deduped, oracle-proven follow-up tests — the other injection classes on a parameter
   proven to be a live sink (the initial sweep only proposes SSRF/CMDI/traversal/redirect when the
@@ -44,6 +64,17 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **A typo in a scope file can no longer widen the authorization.** Unknown keys are rejected at
+  the top level and inside `scope`, `out_of_scope`, `in_scope` entries, `authorization`,
+  `test_accounts` and `notify`, so a misspelled `paths_include` or `path_exclude` fails the run
+  instead of silently falling back to a wider default.
+- **The SQLi oracle no longer confirms a shell-output string.** Its error signatures matched
+  text such as "unterminated quoted string" from command output, which is not a database error.
+  Signatures are now DB-specific, and a probe whose evidence only matches shell text is not
+  confirmed.
+- **SARIF locations for runtime and dependency findings are namespaced** (`rampart-runtime/…`)
+  instead of colliding with repository paths, so a code-scanning upload cannot point a runtime
+  finding at a source file.
 - **Evidence blobs hash to their own names on Windows.** The evidence store wrote in text mode, so
   every LF became CRLF on disk and an external `sha256sum` of a blob no longer matched its
   content-addressed file name. Blobs are now written and read byte-exact (`newline=""`).
