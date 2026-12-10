@@ -31,6 +31,7 @@ from __future__ import annotations
 import importlib
 import os
 import secrets
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -124,6 +125,38 @@ def _load_playwright():
     deterministically (by monkeypatching this function) regardless of the host environment.
     """
     return importlib.import_module("playwright.sync_api")
+
+
+def _render_sequence(driver, urls, **kwargs):
+    """Render several URLs, reusing one browser when the driver is the Playwright one.
+
+    Falls back to a launch per render if the pool cannot start, so a browser problem degrades
+    to the old behaviour instead of failing the check.
+    """
+    results: list = []
+    if isinstance(driver, PlaywrightDriver):
+        from .pool import BrowserPool
+
+        pool = None
+        try:  # only a pool that cannot start falls back; a failed render does not
+            pool = BrowserPool(driver).__enter__()
+        except Exception:  # noqa: BLE001
+            pool = None
+        if pool is not None:
+            try:
+                for u in urls:
+                    results.append(pool.render(u, **kwargs))
+            except Exception:  # noqa: BLE001 - keep going, one URL at a time
+                pass
+            finally:
+                pool.__exit__(None, None, None)
+            if len(results) == len(urls):
+                return results
+    # Render only what the pool did not get to: re-rendering from the start would send the
+    # same probes to the target twice.
+    for u in urls[len(results) :]:
+        results.append(driver.render(u, **kwargs))
+    return results
 
 
 def _safe_text(msg) -> str:
@@ -295,6 +328,7 @@ class PlaywrightDriver(BrowserDriver):
         timeout: float = 10.0,
         allow=None,
         on_request=None,
+        browser=None,
     ) -> RenderResult:
         """Render ``url`` in headless Chromium and report execution evidence.
 
@@ -310,7 +344,7 @@ class PlaywrightDriver(BrowserDriver):
         """
         result = RenderResult(url=url)
         try:
-            sync_api = _load_playwright()
+            _load_playwright()
         except Exception as exc:  # noqa: BLE001
             result.error = f"playwright unavailable: {exc}"
             return result
@@ -333,34 +367,38 @@ class PlaywrightDriver(BrowserDriver):
         _route = _make_scope_route(allow, on_request, requests, blocked, result=result, capture_body=True)
 
         try:
-            with sync_api.sync_playwright() as p:
-                browser = p.chromium.launch(headless=True)
+            # A caller may hand in a browser (see BrowserPool) to reuse one Chromium process
+            # across renders: launching is the dominant per-render cost, so a payload sweep that
+            # launches per probe spends most of its time starting browsers.
+            with ExitStack() as stack:
+                if browser is None:
+                    p = stack.enter_context(_load_playwright().sync_playwright())
+                    browser = stack.enter_context(p.chromium.launch(headless=True))
+                # The context is closed with the render: on a shared browser an unclosed context
+                # per probe would accumulate pages and memory across a long sweep.
+                context = stack.enter_context(browser.new_context(extra_http_headers=dict(headers or {})))
+                context.route("**/*", _route)
+                page = context.new_page()
+                # The injected canary calls window.__rampart_xss('<TOKEN>') if it executes.
+                page.expose_function(_BINDING, _record)
+                # console.log(...) is a secondary execution signal.
+                page.on("console", lambda m: console.append(_safe_text(m)))
+                # alert()/confirm()/prompt() dialogs also prove execution; capture + dismiss.
+                page.on("dialog", lambda d: (_record(d.message), d.dismiss()))
+                # Route alert/confirm/prompt through the binding before any page script runs,
+                # so a classic alert(TOKEN) payload still lands in executed_markers.
+                page.add_init_script(
+                    "(()=>{try{var h=window.%s;"
+                    "['alert','confirm','prompt'].forEach(function(fn){var o=window[fn];"
+                    "window[fn]=function(m){try{if(h){h(String(m));}}catch(e){}"
+                    "return o?o.call(window,m):undefined;};});}catch(e){}})();" % _BINDING
+                )
+                page.goto(url, wait_until="networkidle", timeout=int(timeout * 1000))
                 try:
-                    context = browser.new_context(extra_http_headers=dict(headers or {}))
-                    context.route("**/*", _route)
-                    page = context.new_page()
-                    # The injected canary calls window.__rampart_xss('<TOKEN>') if it executes.
-                    page.expose_function(_BINDING, _record)
-                    # console.log(...) is a secondary execution signal.
-                    page.on("console", lambda m: console.append(_safe_text(m)))
-                    # alert()/confirm()/prompt() dialogs also prove execution; capture + dismiss.
-                    page.on("dialog", lambda d: (_record(d.message), d.dismiss()))
-                    # Route alert/confirm/prompt through the binding before any page script runs,
-                    # so a classic alert(TOKEN) payload still lands in executed_markers.
-                    page.add_init_script(
-                        "(()=>{try{var h=window.%s;"
-                        "['alert','confirm','prompt'].forEach(function(fn){var o=window[fn];"
-                        "window[fn]=function(m){try{if(h){h(String(m));}}catch(e){}"
-                        "return o?o.call(window,m):undefined;};});}catch(e){}})();" % _BINDING
-                    )
-                    page.goto(url, wait_until="networkidle", timeout=int(timeout * 1000))
-                    try:
-                        page.wait_for_timeout(min(500, int(timeout * 1000)))
-                    except Exception:  # noqa: BLE001
-                        pass
-                    result.html = page.content()
-                finally:
-                    browser.close()
+                    page.wait_for_timeout(min(500, int(timeout * 1000)))
+                except Exception:  # noqa: BLE001
+                    pass
+                result.html = page.content()
         except Exception as exc:  # noqa: BLE001 — never raise out of render
             result.error = f"render failed: {exc}"
 
@@ -744,8 +782,15 @@ def run_stored_xss_oracle(
     repro_ok = 0
     consoles: list = []
     if write_outcome_bool:
-        for _ in range(max(1, reproductions)):
-            r = driver.render(read_url, allow=allow, on_request=on_request)
+        # One browser for the whole reproduction sweep: each render still gets a fresh context
+        # (independent page loads), but Chromium is launched once instead of once per read.
+        reads = _render_sequence(
+            driver,
+            [read_url] * max(1, reproductions),
+            allow=allow,
+            on_request=on_request,
+        )
+        for r in reads:
             consoles.extend(r.console or [])
             if _executed(r, token):
                 repro_ok += 1
