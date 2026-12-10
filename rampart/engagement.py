@@ -377,6 +377,19 @@ class Engagement:
             actor_profile="crawler",
             phase="recon",
         )
+        # An authenticated crawl reaches the pages behind the login; without it the map is only
+        # the anonymous surface and every finding behind auth is invisible.
+        session = None
+        accounts = list(getattr(self.scope, "test_accounts", None) or [])
+        if accounts:
+            # The runner takes an ACCOUNT id and attaches that account's auth header itself
+            # (SessionManager.auth_headers), so establish() is only a fail-fast warm-up here.
+            try:
+                self.sessions.establish(accounts[0].id)
+                session = accounts[0].id
+                self._note("recon", f"crawl authenticated as {accounts[0].id}")
+            except Exception as exc:  # noqa: BLE001 - a failed login must not stop recon
+                self._note("recon", f"crawl fell back to anonymous: {exc}")
         crawler = Crawler(
             runner,
             self.scope,
@@ -385,6 +398,7 @@ class Engagement:
             self.scheme,
             max_pages=self.cfg.crawl_max_pages,
             max_depth=self.cfg.crawl_max_depth,
+            session=session,
         )
         crawl = crawler.crawl(["/"])
         added = merge_into_model(self.appmodel, crawl)
