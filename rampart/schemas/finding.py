@@ -218,7 +218,10 @@ class Finding:
                 uri = sarif_virtual_path(target.split(":", 1))  # "PyPI:flask" -> "PyPI/flask"
             else:
                 uri = sarif_virtual_path([rule_id])
-            uri = uri or "finding"
+            # Namespace the virtual path so a code-scanning reader can tell it is not a
+            # repository file: the alert then reads "rampart-runtime/<host>_<port>/<path>"
+            # instead of a path that looks like it should exist in the checkout.
+            uri = f"rampart-runtime/{uri}" if uri and uri != "endpoint" else "rampart-runtime/endpoint"
             loc = {"physicalLocation": {"artifactLocation": {"uri": uri}}}
             if endpoint:
                 loc["logicalLocations"] = [{"fullyQualifiedName": endpoint, "kind": "resource"}]
