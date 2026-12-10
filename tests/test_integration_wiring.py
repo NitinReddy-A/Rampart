@@ -487,7 +487,7 @@ def test_sarif_source_location_is_repo_relative(tmp_path):
     g = _finding("medium")
     g.endpoint = {"url": "http://127.0.0.1:1/y"}
     loc = g.to_sarif_result()["locations"][0]
-    assert loc["physicalLocation"]["artifactLocation"] == {"uri": "127.0.0.1%3A1/y"}
+    assert loc["physicalLocation"]["artifactLocation"] == {"uri": "rampart-runtime/127.0.0.1%3A1/y"}
     assert loc["logicalLocations"] == [{"fullyQualifiedName": "http://127.0.0.1:1/y", "kind": "resource"}]
 
 
@@ -544,7 +544,13 @@ def test_report_sarif_runtime_locations_are_code_scanning_safe(tmp_path):
     _check_sarif(docs[0])
     results = docs[0]["runs"][0]["results"]
     uris = [r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for r in results]
-    assert uris == ["127.0.0.1%3A18124/api/p", "example.com%3A443", "PyPI/flask", "AGENT_NOTE", "PyPI"]
+    assert uris == [
+        "rampart-runtime/127.0.0.1%3A18124/api/p",
+        "rampart-runtime/example.com%3A443",
+        "rampart-runtime/PyPI/flask",
+        "rampart-runtime/AGENT_NOTE",
+        "rampart-runtime/PyPI",
+    ]
     dep = results[2]["locations"][0]["logicalLocations"]
     assert dep == [{"name": "flask", "fullyQualifiedName": "PyPI:flask", "kind": "package"}]
     # no file for the uploader to hash: a stable identity of our own, so alerts track across scans
@@ -632,3 +638,21 @@ def test_intel_status_reports_degraded_fallback(tmp_path):
     st = eng.intel_status()
     assert st["degraded"] and st["effective"] == "claude-code (degraded: deterministic fallback)"
     assert st["degraded_reasons"] == ["claude CLI not found"]
+
+
+def test_report_sarif_runtime_uri_is_namespaced_as_virtual(tmp_path):
+    """A runtime finding has no file in the checkout, so its artifactLocation must read as a
+    virtual path, not as a repository file that happens to be missing. The real endpoint stays
+    in logicalLocations."""
+    from rampart.reporting import ReportBuilder
+    from rampart.schemas.scope import EngagementScope
+
+    scope = EngagementScope.from_file(write_engagement(tmp_path, 18125))
+    web = _finding("high", dedupe_key="app:SQLI:/api/p")
+    web.endpoint = {"url": "http://127.0.0.1:8080/api/p", "method": "GET"}
+    sarif = json.loads(ReportBuilder([web], scope, None, {}, {}).to_sarif())
+    loc = sarif["runs"][0]["results"][0]["locations"][0]
+    uri = loc["physicalLocation"]["artifactLocation"]["uri"]
+    assert uri.startswith("rampart-runtime/"), uri
+    assert "://" not in uri and not uri.startswith("/")
+    assert loc["logicalLocations"][0]["fullyQualifiedName"] == "http://127.0.0.1:8080/api/p"
