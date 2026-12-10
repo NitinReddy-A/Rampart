@@ -51,6 +51,17 @@ All notable changes to Rampart are documented here. The format follows
   line, the same document with an *internal* entity must not leak it (an endpoint that serves the
   file regardless of input is not XXE), a reflected payload can never satisfy the signature, and
   the disclosure has to reproduce twice. `--active` is required because the probe is a POST.
+- **Reflected XSS through request bodies, proven by execution, and a form-submit primitive for
+  multi-step flows.** The HTTP oracle judges XSS by looking for unescaped markup in the served
+  HTML, so a body value that lands in a JavaScript string, an attribute or an encoded template can
+  execute in a browser while that check never fires. The browser driver can now submit a form
+  after the page loads (`render(..., form=...)`, or a list of specs for a flow), the route guard
+  keeps every submission inside the scope, and the last navigation's body is the one captured for
+  reflection triage. `run_body_xss_oracle` submits the canary as a real form POST and requires
+  execution on 2+ renders with a clean benign control. Reflection does **not** veto the finding
+  here — a body value in a script context is exactly the case the HTTP oracle misses — so the
+  finding carries the same `dedupe_key` shape and merges with an HTTP finding instead of
+  double-counting. Wired for body parameters on POST/PUT endpoints under `--active`.
 - **Request bodies and path parameters are tested, not just query strings.** Web hypotheses were
   enumerated from query parameters only, so a JSON body on a POST or an identifier inside the
   path was never fuzzed. Each hypothesis now records where its parameter lives (`param_in`:
