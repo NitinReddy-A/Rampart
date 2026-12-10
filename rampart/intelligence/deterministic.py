@@ -216,7 +216,12 @@ class DeterministicProvider(IntelligenceProvider):
         return hyps
 
     def propose_web_hypotheses(self, appmodel: dict) -> list[dict]:
-        """Enumerate reflected-XSS / SQLi / open-redirect hypotheses from endpoint query params.
+        """Enumerate injection hypotheses from every injectable endpoint parameter.
+
+        Query, JSON/form body and path parameters are all enumerated: a body field on a POST is
+        where most API bugs live, and a path segment is an identifier like any other. Body and
+        non-GET probes are marked ``requires_tier: 2`` because they are state-changing requests,
+        so the engagement's action policy decides whether they may run.
 
         Enumeration is deliberate and broad: the independent oracle is the gate, so proposing
         a probe that turns out safe costs one validation and is then dropped with proof — never
@@ -227,7 +232,8 @@ class DeterministicProvider(IntelligenceProvider):
         principals = appmodel.get("principals", [])
         actor = principals[0]["id"] if principals else None  # a seeded low-privilege account
         for ep in appmodel.get("endpoints", []):
-            if (ep.get("method") or "GET").upper() != "GET":
+            method = (ep.get("method") or "GET").upper()
+            if method not in ("GET", "POST", "PUT", "PATCH"):
                 continue
             path = ep.get("path", "")
             plow0 = path.lower()
@@ -276,14 +282,18 @@ class DeterministicProvider(IntelligenceProvider):
                         "rationale": f"{path} likely builds links; test Host-header reflection",
                     }
                 )
-            qparams = [p for p in (ep.get("parameters") or []) if p.get("in") == "query" and p.get("name")]
+            params = [
+                p
+                for p in (ep.get("parameters") or [])
+                if p.get("in") in ("query", "body", "path") and p.get("name")
+            ]
             path = ep.get("path", "")
             plow = path.lower()
             path_is_redirecty = any(h in plow for h in _REDIRECT_PATH_HINTS)
             path_is_ssrfy = any(h in plow for h in _SSRF_PATH_HINTS)
             path_is_cmdy = any(h in plow for h in _CMDI_PATH_HINTS)
             path_is_filey = any(h in plow for h in _TRAVERSAL_PATH_HINTS)
-            for p in qparams:
+            for p in params:
                 name = p["name"]
                 nlow = name.lower()
                 common = {
@@ -291,13 +301,16 @@ class DeterministicProvider(IntelligenceProvider):
                     "endpoint_method": ep.get("method", "GET"),
                     "endpoint_path": path,
                     "selector_param": name,
+                    "param_in": p["in"],
+                    # A body field or a non-GET method means a state-changing probe: Tier 2.
+                    "requires_tier": 2 if (method != "GET" or p["in"] == "body") else 1,
                 }
                 hyps.append(
                     {
                         **common,
                         "vuln_class": "XSS",
                         "cwe": ["CWE-79"],
-                        "rationale": f"query param '{name}' on {path} may be reflected into HTML unencoded",
+                        "rationale": f"{p['in']} param '{name}' on {path} may be reflected into HTML unencoded",
                     }
                 )
                 hyps.append(
@@ -306,7 +319,7 @@ class DeterministicProvider(IntelligenceProvider):
                         "vuln_class": "SQLI",
                         "cwe": ["CWE-89"],
                         "base_value": "1",
-                        "rationale": f"query param '{name}' on {path} may reach a SQL sink",
+                        "rationale": f"{p['in']} param '{name}' on {path} may reach a SQL sink",
                     }
                 )
                 hyps.append(
@@ -314,7 +327,7 @@ class DeterministicProvider(IntelligenceProvider):
                         **common,
                         "vuln_class": "SSTI",
                         "cwe": ["CWE-1336"],
-                        "rationale": f"query param '{name}' on {path} may be rendered by a template engine",
+                        "rationale": f"{p['in']} param '{name}' on {path} may be rendered by a template engine",
                     }
                 )
                 if nlow in _REDIRECT_PARAM_HINTS or path_is_redirecty:
@@ -323,7 +336,7 @@ class DeterministicProvider(IntelligenceProvider):
                             **common,
                             "vuln_class": "OPEN_REDIRECT",
                             "cwe": ["CWE-601"],
-                            "rationale": f"query param '{name}' on {path} looks like a redirect target",
+                            "rationale": f"{p['in']} param '{name}' on {path} looks like a redirect target",
                         }
                     )
                 if nlow in _SSRF_PARAM_HINTS or path_is_ssrfy:
@@ -332,7 +345,7 @@ class DeterministicProvider(IntelligenceProvider):
                             **common,
                             "vuln_class": "SSRF",
                             "cwe": ["CWE-918"],
-                            "rationale": f"query param '{name}' on {path} may trigger a server-side fetch",
+                            "rationale": f"{p['in']} param '{name}' on {path} may trigger a server-side fetch",
                         }
                     )
                 if nlow in _CMDI_PARAM_HINTS or path_is_cmdy:
@@ -341,7 +354,7 @@ class DeterministicProvider(IntelligenceProvider):
                             **common,
                             "vuln_class": "CMDI",
                             "cwe": ["CWE-78"],
-                            "rationale": f"query param '{name}' on {path} may reach an OS command",
+                            "rationale": f"{p['in']} param '{name}' on {path} may reach an OS command",
                         }
                     )
                 if nlow in _TRAVERSAL_PARAM_HINTS or path_is_filey:
@@ -350,7 +363,7 @@ class DeterministicProvider(IntelligenceProvider):
                             **common,
                             "vuln_class": "PATH_TRAVERSAL",
                             "cwe": ["CWE-22"],
-                            "rationale": f"query param '{name}' on {path} may be used as a file path",
+                            "rationale": f"{p['in']} param '{name}' on {path} may be used as a file path",
                         }
                     )
 
