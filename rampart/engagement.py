@@ -26,6 +26,12 @@ from .policy.budget import BudgetTracker
 from .remediation import Remediator
 from .reporting import ReportBuilder
 from .reporting.status import is_dropped, is_validated
+
+try:  # the manifest records which build produced a run
+    from . import __version__ as _VERSION
+except Exception:  # noqa: BLE001
+    _VERSION = ""
+from .observability import RunManifest
 from .runner import ProbeStats
 from .schemas.scope import EngagementScope, ScopeError
 from .store import RunStore
@@ -752,6 +758,11 @@ class Engagement:
         from .workers.supervisor import ScanResult
 
         self._stage_log = []
+        self.manifest = RunManifest(
+            engagement_id=getattr(self.pipeline, "engagement_id", ""),
+            target=self.target_url,
+            version=_VERSION,
+        )
         self.recon_tech, self.recon_pages = [], 0
         self.browser_discovered = 0
         cfg = self.cfg
@@ -764,7 +775,9 @@ class Engagement:
                     + ", ".join((["dast"] if cfg.do_dast else []) + wanted),
                 )
         else:
+            self.manifest.mark("recon")
             self.recon()
+            self.manifest.done("recon", f"{self.recon_pages} page(s), {len(self.recon_tech)} tech")
             # JS/SPA route discovery (needs --browser + Playwright): harvest endpoints from the
             # rendered DOM + fetch/XHR activity and merge them BEFORE the DAST stage, so the normal
             # oracles then test SPA/client-rendered routes like any crawled endpoint.
@@ -772,8 +785,11 @@ class Engagement:
                 self.browser_discovery()
         # Black-box DAST stage (the oracle classes + misconfig + external scanners).
         if cfg.do_dast and not self.offline:
+            self.manifest.mark("dast")
             result = self.supervisor.run()
+            self.manifest.done("dast", f"{result.endpoints_tested} endpoint(s) tested")
         else:
+            self.manifest.skip("dast", "stage disabled")
             result = ScanResult()
             result.phase_log.append({"phase": "dast", "msg": "skipped (stage disabled)"})
             if self.scanner_adapters:
@@ -782,6 +798,7 @@ class Engagement:
                 self.supervisor.run_adapters(result, allow_target_network=False)
         # White-box stages (source + dependencies/secrets + IaC) feed the same finding set.
         self.sast_findings = []
+        self.manifest.mark("sast")
         if cfg.repo:
             if cfg.do_sast:
                 self.sast_findings += self.run_sast()
@@ -791,6 +808,7 @@ class Engagement:
                 self.sast_findings += self.run_iac()
         elif cfg.do_sast or cfg.do_sca or cfg.do_iac or cfg.sca_online:
             self._note("sast", "white-box stages skipped: no --repo given")
+        self.manifest.done("sast", f"{len(self.sast_findings)} finding(s)")
         if self.sast_findings:
             result.findings = result.findings + self.sast_findings
             if "SAST" not in result.classes_tested:
@@ -828,6 +846,7 @@ class Engagement:
         corr, corr_dict = self._correlate(result.findings)
         result.correlation = corr
         exploit_dicts = []
+        self.manifest.mark("exploitation")
         if network_ok and cfg.exploit:
             from dataclasses import asdict
 
@@ -844,6 +863,7 @@ class Engagement:
             )
             result.exploit_proofs = ex.demonstrate(result.findings, result.hypotheses)
             exploit_dicts = [asdict(p) for p in result.exploit_proofs]
+        self.manifest.done("exploitation", f"{len(result.exploit_proofs)} proof(s)")
         agent_transcript, agent_coverage, agent_harness = [], {}, {}
         if network_ok and cfg.agents:
             ares = self.run_agents(confirmed_findings=result.findings)
@@ -851,6 +871,9 @@ class Engagement:
             agent_transcript = ares.transcript
             agent_coverage = ares.coverage
             agent_harness = ares.harness_stats
+            self.manifest.done("agents", f"{len(ares.findings)} finding(s)")
+        elif cfg.agents:
+            self.manifest.skip("agents", "target unreachable")
 
         self._completeness(result)
         intel = self.intel_status()
@@ -871,6 +894,24 @@ class Engagement:
         if not result.complete:
             self._note("scan", f"INCOMPLETE: {result.incomplete_reason}")
         result.phase_log.extend(self._stage_log)
+        # Counters answer "did this run actually look at anything": an empty finding list with
+        # zero endpoints tested is a broken run, not a clean target.
+        self.manifest.counters.update(
+            {
+                "endpoints_tested": result.endpoints_tested,
+                "hypotheses": len(result.hypotheses or []),
+                "findings": len(result.findings or []),
+                "recon_pages": getattr(self, "recon_pages", 0),
+                "browser_pages": getattr(self, "browser_discovered", 0),
+                "requests_denied": denied,
+                "scan_complete": bool(result.complete),
+            }
+        )
+        if not result.complete:
+            self.manifest.warn(f"run incomplete: {result.incomplete_reason}")
+        self.manifest_path = self.manifest.write(
+            getattr(self.store, "base_dir", None) or getattr(self.evidence, "base_dir", None)
+        )
 
         self.store.save_appmodel(self.appmodel)
         self.store.save_hypotheses(result.hypotheses)
@@ -890,6 +931,7 @@ class Engagement:
             "recon_tech": getattr(self, "recon_tech", []),
             "recon_pages": getattr(self, "recon_pages", 0),
             "browser_discovered": getattr(self, "browser_discovered", 0),
+            "manifest": self.manifest.as_dict(),
         }
         summary.update(self.scan_summary(result))
         self.store.save_scan(summary)
