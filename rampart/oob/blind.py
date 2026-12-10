@@ -79,6 +79,20 @@ def blind_xxe_scan(
         ctrl_token, _ = collaborator.new_token()
         if collaborator.wait_for(ctrl_token, timeout=0.3):  # a never-injected token must stay clean
             continue
+        # One callback proves *something* fetched a URL, not that this parameter did: a crawler,
+        # a shared egress proxy or another scanner pointed at the same collaborator looks the
+        # same. Re-inject a fresh token and require a second, independent callback.
+        repro_token, repro_url = collaborator.new_token()
+        repro = runner.post(
+            ep.path,
+            f'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY xxe SYSTEM "{repro_url}">]><r>&xxe;</r>',
+            content_type="application/xml",
+            payload_class="boundary-probe",
+            rationale="blind-XXE: second, independent external entity to a fresh token",
+            summary="xxe reproduction",
+        )
+        if not repro.executed or not collaborator.wait_for(repro_token, timeout=timeout):
+            continue
         f = Finding(
             engagement_id=runner.engagement_id,
             title=f"Blind XXE via XML external entity on {ep.method} {ep.path} (out-of-band confirmed)",
@@ -140,15 +154,17 @@ def blind_xxe_scan(
                 validated_at=now_iso(),
                 validator="oob-collaborator",
                 independent_reproduction=True,
-                reproductions=1,
+                reproductions=2,
                 false_positive_checks=[
                     f"collaborator received a callback for token {token[:12]}…",
+                    f"a second, freshly injected token {repro_token[:12]}… also called back",
                     "negative control token received NO callback",
                 ],
                 confidence_score=0.97,
             ),
         )
         f.evidence.extend(probe.evidence)
+        f.evidence.extend(repro.evidence)
         f.assert_consistent()
         findings.append(f)
     return findings
@@ -185,6 +201,20 @@ def blind_ssrf_scan(
         ctrl_token, _ = collaborator.new_token()
         control_clean = not collaborator.wait_for(ctrl_token, timeout=0.3)
         if not control_clean:
+            continue
+        # One callback proves *something* fetched a URL, not that this parameter did: a crawler,
+        # a shared egress proxy or another scanner pointed at the same collaborator looks the
+        # same. Re-inject a fresh token and require a second, independent callback.
+        repro_token, repro_url = collaborator.new_token()
+        repro = runner.get(
+            path,
+            session=None,
+            query={param: repro_url},
+            payload_class="boundary-probe",
+            rationale="blind-SSRF: second, independent collaborator URL (fresh token)",
+            summary="blind-ssrf reproduction",
+        )
+        if not repro.executed or not collaborator.wait_for(repro_token, timeout=timeout):
             continue
         f = Finding(
             engagement_id=runner.engagement_id,
@@ -245,15 +275,17 @@ def blind_ssrf_scan(
                 validated_at=now_iso(),
                 validator="oob-collaborator",
                 independent_reproduction=True,
-                reproductions=1,
+                reproductions=2,
                 false_positive_checks=[
                     f"collaborator received a callback for token {token[:12]}…",
+                    f"a second, freshly injected token {repro_token[:12]}… also called back",
                     "negative control token received NO callback",
                 ],
                 confidence_score=0.97,
             ),
         )
         f.evidence.extend(probe.evidence)
+        f.evidence.extend(repro.evidence)
         f.assert_consistent()
         findings.append(f)
     return findings
