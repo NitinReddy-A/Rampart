@@ -639,6 +639,7 @@ def run_dom_xss_oracle(
     reproductions: int = 2,
     allow=None,
     on_request=None,
+    param_in: str = "query",
 ) -> OracleVerdict:
     """Confirm *DOM-based* XSS by *execution*, and DEDUPE it from server-reflected XSS (C-4).
 
@@ -671,8 +672,21 @@ def run_dom_xss_oracle(
     def _render(u):
         return driver.render(u, allow=allow, on_request=on_request)
 
+    def _url_for(value: str) -> str:
+        """Where the value goes: the query string, or the path segment the parameter occupies.
+
+        A path parameter is percent-encoded (``fill_path`` does that), which is what the client
+        sends and what the server-side router sees; a sink that decodes it (``decodeURIComponent``
+        into ``innerHTML``, a route rendered from ``location.pathname``) is the case this covers.
+        """
+        if str(param_in or "query").strip().lower() == "path":
+            from ..validation.inject import fill_path
+
+            return (base_url or "").rstrip("/") + fill_path(path, param, value)
+        return _build_url(base_url, path, param, value)
+
     # negative control: a markup-free value must not execute the canary
-    benign_url = _build_url(base_url, path, param, _BENIGN_CONTROL)
+    benign_url = _url_for(_BENIGN_CONTROL)
     control = _render(benign_url)
     control_executed = _executed(control, token)
     reasons.append(
@@ -686,7 +700,7 @@ def run_dom_xss_oracle(
     repro_ok = 0
     server_reflected = False
     for payload in _canary_payloads(token):
-        mal_url = _build_url(base_url, path, param, payload)
+        mal_url = _url_for(payload)
         ok = 0
         reflected = False
         for _ in range(max(1, reproductions)):

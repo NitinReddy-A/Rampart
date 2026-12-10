@@ -43,7 +43,7 @@ The default reproduction count is 2.
 | Broken function-level authz | `BFLA` | `validation/more_oracles.py` | structural proof: low-priv principal gets a 200 privileged **aggregate** (JSON list of 2+ records) while an unauthenticated request is rejected (401/403); no marker, a bare 200 never confirms |
 | Server-side request forgery | `SSRF` (in-band) | `validation/more_oracles.py` | cloud-metadata/IMDS **content** signature (`AccessKeyId`/`SecretAccessKey`/`iam-role`/`computeMetadata`/…); a benign external fetch and a reflected metadata URL do not match |
 | Path traversal | `PATH_TRAVERSAL` | `validation/more_oracles.py` | real file-content signature (unix `/etc/passwd` `root:…:0:0:` line, or a Windows `boot.ini`/`win.ini` banner); a reflected path (e.g. `../../etc/passwd`) does not match |
-| DOM-based XSS | `DOM_XSS` | `rampart/browser/engine.py` | **execution**-proven in headless Chromium, 2+ renders + benign control; needs `--browser` (Playwright). Runs via the browser side-channel guard, not the HTTP pipeline. |
+| DOM-based XSS | `DOM_XSS` | `rampart/browser/engine.py` | **execution**-proven in headless Chromium, 2+ renders + benign control, on query **and path** parameters; needs `--browser` (Playwright). Runs via the browser side-channel guard, not the HTTP pipeline. |
 | Stored XSS | `STORED_XSS` | `rampart/browser/engine.py` | execution-proven on fresh reads, 2+ loads; needs `--browser`. Caller performs the write. |
 
 A class with **no** registered oracle can never be confirmed (fail-closed, `validator.py`).
