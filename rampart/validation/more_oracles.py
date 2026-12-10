@@ -12,6 +12,7 @@ import random as _random
 import re as _re
 
 from .oracle import OracleVerdict
+from .timing import SLEEP_SECONDS, time_based_proof
 from .web_oracles import _collect
 
 _SSRF_INTERNAL_URL = "http://169.254.169.254/latest/meta-data/iam/security-credentials/"
@@ -186,6 +187,35 @@ def run_cmdi_oracle(runner, hyp, reproductions: int = 2) -> OracleVerdict:
     )
     decisive = computed_present and not_in_payload and control_clean
 
+    # Time-based blind: an endpoint that runs the command but returns nothing computed is still
+    # exploitable. Only paid for when the computed-product branch proved nothing.
+    if not decisive:
+        timing = time_based_proof(
+            runner,
+            path,
+            param,
+            hid,
+            label="cmdi",
+            baseline_value="127.0.0.1",
+            control_value="127.0.0.1; true",
+            sleep_payloads=[
+                ("unix-sleep", f"127.0.0.1; sleep {int(SLEEP_SECONDS)}"),
+                ("unix-ping", "127.0.0.1; ping -c 4 127.0.0.1"),
+            ],
+        )
+        reasons.extend(timing["reasons"])
+        fp.extend(timing["fp"])
+        if timing["proven"]:
+            return OracleVerdict(
+                validated=True,
+                vuln_class="CMDI",
+                reasons=reasons,
+                false_positive_checks=fp,
+                reproductions=timing["reproductions"],
+                evidence=_collect(probe, control) + timing["evidence"],
+                controls={"timing_based": True, **timing["controls"]},
+            )
+
     repro_ok = 0
     if decisive:
         for i in range(reproductions):
@@ -211,6 +241,7 @@ def run_cmdi_oracle(runner, hyp, reproductions: int = 2) -> OracleVerdict:
             "computed_present": computed_present,
             "not_in_payload": not_in_payload,
             "control_clean": control_clean,
+            "timing_based": False,
         },
     )
 
