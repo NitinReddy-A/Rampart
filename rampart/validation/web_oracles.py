@@ -18,9 +18,29 @@ from .oracle import OracleVerdict
 # A distinctive, inert token so we can recognise our own input reflected back.
 _CANARY = "RAMPARTxk7q1"
 # SQL driver/error signatures a backend leaks when a quote breaks a statement.
+# Database error signatures only. A generic "syntax error" is not SQL: a shell answers a
+# lone quote with "Syntax error: Unterminated quoted string" and a template or JSON parser
+# says "Syntax error" too. Matching those made a command-injection endpoint report SQL
+# injection as well, so every alternative here names a database driver or its own phrasing.
 _SQL_ERROR = re.compile(
-    r"(?i)(SQLSTATE|SQL syntax|syntax error at or near|unterminated quoted|unclosed quotation|"
-    r"ORA-\d{4,}|ODBC|psql:|mysql_fetch|PG::|SQLite3::|near \"[^\"]*\": syntax error)"
+    r"(?i)("
+    r"SQLSTATE"
+    r"|SQL syntax"
+    r"|syntax error at or near"
+    r"|unterminated quoted string at or near"
+    r"|unclosed quotation mark after the character string"
+    r"|quoted string not properly terminated"
+    r"|invalid input syntax for type"
+    r"|ORA-\d{4,}"
+    r"|ODBC"
+    r"|psql:"
+    r"|mysql_fetch"
+    r"|mysqli?_"
+    r"|PG::"
+    r"|SQLite3::"
+    r"|sqlite3\."
+    r"|near \"[^\"]*\": syntax error"
+    r")"
 )
 # A host we claim to redirect to but NEVER fetch — the oracle only inspects the Location header.
 _REDIRECT_CANARY_HOST = "rampart-oracle-canary.example"

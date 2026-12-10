@@ -64,7 +64,7 @@ def test_baseline_parses():
         ('expires: "2099', 'expiry: "2099', "expiry"),
         ('attestation: "I own', 'atestation: "I own', "atestation"),
         ('resolved_ip_allowlist: ["127.0.0.1/32"]', 'resolved_ips: ["127.0.0.1/32"]', "resolved_ips"),
-        ('default_tier_ceiling: 1', 'tier_ceiling: 1', "tier_ceiling"),
+        ("default_tier_ceiling: 1", "tier_ceiling: 1", "tier_ceiling"),
         ("secret_ref: ", "secret_reference: ", "secret_reference"),
         ('kill_switch_contact: "o@example.com"', 'kill_switch: "o@example.com"', "kill_switch"),
         ("on_start: ", "onstart: ", "onstart"),

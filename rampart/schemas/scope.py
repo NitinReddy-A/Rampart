@@ -517,9 +517,7 @@ class EngagementScope:
         out = _mapping(scope.get("out_of_scope"), "scope.out_of_scope")
         _check_keys(out, ("paths_exclude", "hosts_exclude"), "scope.out_of_scope")
         auth_raw = _mapping(d.get("authorization"), "authorization")
-        _check_keys(
-            auth_raw, ("owner", "authorized_by", "ticket", "attestation", "expires"), "authorization"
-        )
+        _check_keys(auth_raw, ("owner", "authorized_by", "ticket", "attestation", "expires"), "authorization")
         auth = Authorization(
             owner=_text(auth_raw.get("owner"), "authorization.owner"),
             authorized_by=_text(auth_raw.get("authorized_by"), "authorization.authorized_by"),
