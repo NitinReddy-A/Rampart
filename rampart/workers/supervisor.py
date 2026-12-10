@@ -185,6 +185,18 @@ class Supervisor:
         hyps = [h for h in hyps if isinstance(h, dict) and isinstance(h.get("vuln_class"), str)]
         if not self.active:
             hyps = [h for h in hyps if h.get("vuln_class") not in self.ACTIVE_CLASSES]
+            # Body fields and non-GET parameters are probed with a state-changing request (Tier 2).
+            # Without --active they are not run, and the report says how many were held back
+            # instead of silently reporting nothing.
+            state_changing = [h for h in hyps if int(h.get("requires_tier") or 1) >= 2]
+            if state_changing:
+                hyps = [h for h in hyps if int(h.get("requires_tier") or 1) < 2]
+                self._log(
+                    result,
+                    "hypothesize",
+                    f"{len(state_changing)} body/state-changing hypothesis(es) held back: "
+                    "POST, PUT and PATCH probes need --active",
+                )
         for h in hyps:
             h.setdefault("id", gen_id("hyp"))
             h["status"] = "planned"

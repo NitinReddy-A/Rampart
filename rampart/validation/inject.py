@@ -1,0 +1,72 @@
+"""Inject a probe value into the parameter's real location.
+
+The oracles were written for query strings: each one builds ``runner.get(path, query={param: value})``.
+A parameter can also live in a JSON/form body or in a path segment, and rewriting thirteen oracles
+would invite a mistake in one of them. Instead this adapter sits between the validator and the
+oracle and moves the single injected value to where the parameter actually is:
+
+* ``query`` (or no location): unchanged, the original request shape;
+* ``body``: the same value becomes a JSON body field on a POST;
+* ``path``: the segment (or ``{param}`` placeholder) is replaced with the value.
+
+It only rewrites a request that carries exactly the one parameter the hypothesis names, so an
+oracle that builds its own path or its own body (BOLA, mass assignment) passes through untouched.
+"""
+
+from __future__ import annotations
+
+_BODY_LOCATIONS = ("body", "json", "form")
+
+
+def fill_path(path: str, param: str, value: str) -> str:
+    """Put ``value`` where ``param`` sits in ``path``.
+
+    A template path (``/orders/{id}``) substitutes the placeholder. A concrete crawled path
+    (``/orders/1043``) replaces its last non-empty segment, which is where the identifier was.
+    """
+    from urllib.parse import quote
+
+    # A path segment cannot carry raw reserved characters (a space or a quote makes the request
+    # line invalid). Encode them, but keep "/" so a traversal payload still traverses.
+    value = quote(str(value), safe="/")
+    token = "{" + str(param) + "}"
+    path = str(path or "")
+    if token in path:
+        return path.replace(token, str(value))
+    parts = path.split("/")
+    for i in range(len(parts) - 1, -1, -1):
+        if parts[i]:
+            parts[i] = str(value)
+            break
+    return "/".join(parts)
+
+
+class LocatedRunner:
+    """A runner that routes the injected value to the parameter's declared location."""
+
+    def __init__(self, inner, hyp: dict | None):
+        self._inner = inner
+        hyp = hyp or {}
+        self._location = str(hyp.get("param_in") or "query").strip().lower()
+        self._param = str(hyp.get("selector_param") or "")
+
+    # ------------------------------------------------------------------ helpers
+    def _owns(self, query) -> bool:
+        return bool(self._param) and isinstance(query, dict) and list(query) == [self._param]
+
+    # ------------------------------------------------------------------ surface
+    def get(self, path, session=None, query=None, **kw):
+        if not self._owns(query):
+            return self._inner.get(path, session=session, query=query, **kw)
+        value = query[self._param]
+        if self._location == "path":
+            return self._inner.get(fill_path(path, self._param, value), session=session, **kw)
+        if self._location in _BODY_LOCATIONS:
+            return self._inner.post(path, {self._param: value}, session=session, **kw)
+        return self._inner.get(path, session=session, query=query, **kw)
+
+    def post(self, path, json_body, **kw):
+        return self._inner.post(path, json_body, **kw)
+
+    def __getattr__(self, name):  # host, port, scheme, engagement_id, ...
+        return getattr(self._inner, name)

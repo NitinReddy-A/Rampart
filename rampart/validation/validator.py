@@ -17,6 +17,7 @@ from ..executor.session import SessionError
 from ..runner import ProbeRunner
 from ..schemas.finding import Finding, State, Verification
 from ..util import now_iso
+from .inject import LocatedRunner
 from .registry import get_oracle
 
 
@@ -88,7 +89,9 @@ class Validator:
             return False
 
         runner = self._runner("validate", profile=finding.vuln_class)
-        verdict = oracle(runner, self.sessions, hyp, reproductions)
+        # A parameter can live in the query, a request body or a path segment; the adapter moves
+        # the injected value to that location so every oracle tests it where it actually is.
+        verdict = oracle(LocatedRunner(runner, hyp), self.sessions, hyp, reproductions)
         finding.evidence.extend(verdict.evidence)
 
         if verdict.validated:
@@ -180,7 +183,9 @@ class Validator:
             return "still-vulnerable"
         runner = self._runner("retest", profile=finding.vuln_class)
         try:
-            verdict = oracle(runner, self.sessions, hyp, reproductions)
+            # A parameter can live in the query, a request body or a path segment; the adapter
+            # moves the injected value there so every oracle tests it where it actually is.
+            verdict = oracle(LocatedRunner(runner, hyp), self.sessions, hyp, reproductions)
         except (OSError, SessionError, http.client.HTTPException) as exc:
             finding.verification.last_retest = {
                 "result": "inconclusive",
