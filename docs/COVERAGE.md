@@ -123,13 +123,21 @@ never fails a CI gate. See [EXTERNAL_TOOLS.md](EXTERNAL_TOOLS.md).
 Stated plainly so expectations are correct:
 
 - **SPA / client-side JS route discovery is limited to the optional browser engine.** The built-in
-  crawler is **GET-only** static HTML parsing. The optional Playwright pass (`--browser`) now adds
+  crawler is **GET-only** static HTML parsing, and it collapses identifier-shaped path segments into
+  templates (`/orders/1043` -> `/orders/{id}` with the parameter recorded and a concrete example
+  kept), so one crawl yields one endpoint per shape. With a test account in the scope the crawl runs
+  on the engagement session; without one it maps only the anonymous surface and says so. The optional Playwright pass (`--browser`) now adds
   **JS/DOM + fetch/XHR discovery**: it renders the target, harvests anchors and form actions from the
   post-JS DOM plus the in-scope fetch/XHR/document requests the page issues, and merges those as
   `provenance=browser` endpoints so the normal oracles test them (`rampart/browser/discovery.py`).
   It renders the target entry point (not a full client-side BFS/router crawl), and all discovery is
   scope-gated by the same `allow` predicate the engine's route-guard enforces — an out-of-scope link
   or request is never navigated, collected, or added to the model.
+- **Parameter coverage follows the endpoint's parameters.** Web hypotheses are generated for query,
+  body and path parameters alike (path values are percent-encoded so the request line stays valid),
+  but only for parameters the model actually knows: a body field the crawl never saw in a form is not
+  guessed. Tier-2 classes (stored XSS, second-order SQLi) are recorded and held back unless `--active`
+  is given.
 - **No general authentication-protocol suite.** No OAuth / OIDC / SAML / MFA / session-management
   testing. Auth coverage is limited to JWT `alg=none` and (via `--authz`) weak JWT signing secret and
   expiry-not-enforced.
