@@ -482,8 +482,42 @@ def cmd_test(args, parser=None, mode=None):
         return 2
 
     gate_rc = 0
+    known_fps = None
+    baseline_path = getattr(args, "baseline", None)
+    baseline_out = getattr(args, "baseline_out", None)
+    if baseline_path:
+        from .reporting.baseline import Baseline, diff
+
+        try:
+            base = Baseline.load(baseline_path)
+        except (OSError, ValueError) as e:
+            _err(f"baseline not usable: {_clean(str(e))}")
+            return 2
+        d = diff(rb.findings, base)
+        known_fps = {e["fingerprint"] for e in base.entries if e.get("fingerprint")}
+        counts = d.summary()
+        colour = yellow if counts["new"] else green
+        print(
+            colour(
+                f"  baseline: {counts['new']} new · {counts['known']} known · {counts['fixed']} no longer seen"
+            )
+            + dim(f"  ({baseline_path})")
+        )
+        for f in d.new:
+            print(red("    new: ") + f"{_clean(f.vuln_class)} {_clean(f.title)}")
+        eng.manifest.counters["findings_new"] = counts["new"]
+        eng.manifest.counters["findings_known"] = counts["known"]
+    if baseline_out:
+        from .reporting.baseline import Baseline
+
+        try:
+            saved = Baseline.from_findings(rb.findings).save(baseline_out)
+            print(green(f"  baseline written: {saved}") + dim(f" ({len(rb.findings)} finding(s))"))
+        except OSError as e:
+            _err(f"could not write baseline: {_clean(str(e))}")
+            gate_rc = 2
     if getattr(args, "ci", False):
-        gate = _ci_gate(rb, args.fail_on)
+        gate = _ci_gate(rb, args.fail_on, known_fps)
         if gate:
             print(red(f"✗ CI gate failed: {gate}"))
             gate_rc = 1
@@ -633,14 +667,23 @@ def _notify(eng) -> None:
             print(yellow(f"! notify {name}: not sent ({_clean(s.get('reason', 'unknown'))})"))
 
 
-def _ci_gate(rb, fail_on):
+def _ci_gate(rb, fail_on, known_fingerprints=None):
     """Return a failure message if any CONFIRMED finding (validated and still open — the shared
-    ``status.is_confirmed`` rule) is at or above ``fail_on``; "" otherwise."""
+    ``status.is_confirmed`` rule) is at or above ``fail_on``; "" otherwise.
+
+    With ``known_fingerprints`` (baseline mode) only findings that are NOT in the baseline count,
+    so a gate can be switched on without first paying down inherited debt."""
+    from .reporting.baseline import fingerprint
     from .reporting.status import SEV_RANK, is_confirmed, sev_rank
 
     level = str(fail_on or "high").strip().lower()
     threshold = SEV_RANK.get(level, SEV_RANK["high"])
-    bad = [f for f in rb.findings if is_confirmed(f) and sev_rank(f.severity) <= threshold]
+    known = known_fingerprints or set()
+    bad = [
+        f
+        for f in rb.findings
+        if is_confirmed(f) and sev_rank(f.severity) <= threshold and fingerprint(f) not in known
+    ]
     if bad:
         return f"{len(bad)} validated finding(s) at or above '{level}'"
     return ""
@@ -761,6 +804,11 @@ def cmd_features(args):
             "pipeline",
             "Everything (read-only), orchestrated, with correlation + risk + SOC 2 report",
             f"rampart pipeline {t}",
+        ),
+        (
+            "baseline",
+            "CI diff mode: gate on NEW findings only, against a recorded baseline",
+            "rampart test --target http://127.0.0.1:8080 --ci --baseline .rampart/baseline.json",
         ),
         ("serve", "Local zero-dep web dashboard", "rampart serve"),
         ("mcp", "MCP server (scope-guarded tools for Claude Code / agents)", "rampart mcp"),
@@ -1289,7 +1337,20 @@ def _add_scan_opts(sp, *, since=True):
             "--since", default=None, help="diff-aware SAST: only .py files changed vs this git ref"
         )
     sp.add_argument(
-        "--ci", action="store_true", default=None, help="nonzero exit if the severity gate is breached"
+        "--ci",
+        action="store_true",
+        default=None,
+        help="nonzero exit if the severity gate is breached",
+    )
+    sp.add_argument(
+        "--baseline",
+        default=None,
+        help="compare against a baseline file: gate on NEW findings only (see --baseline-out)",
+    )
+    sp.add_argument(
+        "--baseline-out",
+        default=None,
+        help="write this run's findings as the baseline for later runs",
     )
     sp.add_argument(
         "--fail-on",

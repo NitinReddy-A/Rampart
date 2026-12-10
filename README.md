@@ -422,6 +422,23 @@ exploit-proven). Exit codes are stable:
 A scan that couldn't actually test anything always exits `2`, so it can never pass a gate by
 accident.
 
+**Turning the gate on in a repo that already has findings.** Record the current state once, then
+gate on regressions only:
+
+```bash
+rampart test --target https://app.example.com --baseline-out .rampart/baseline.json   # once
+rampart test --target https://app.example.com --ci --fail-on high \
+  --baseline .rampart/baseline.json                                                   # every build after
+```
+
+The run then prints `baseline: N new · N known · N no longer seen`, names each new finding, and
+`--ci` fails only on the new ones. The baseline is keyed by a fingerprint of vulnerability class,
+endpoint, parameter and the engine's dedupe key — not by finding id or timestamp — so it survives
+reruns, and a second bug on the same endpoint still counts as new. A baseline that is missing,
+unreadable or from a different baseline version exits `2` rather than silently passing. Refresh it
+by re-running with `--baseline-out` after a fix lands; findings that disappear show up as
+"no longer seen".
+
 </details>
 
 <details>
