@@ -14,6 +14,7 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qs, urljoin, urlparse
 
 from ..schemas.appmodel import Endpoint
+from .templating import template_key
 
 _TECH_HEADER_SIGS = {
     "x-powered-by": "x-powered-by",
@@ -86,8 +87,11 @@ def _slug(method: str, path: str) -> str:
 
 
 class Crawler:
-    def __init__(self, runner, scope, host, port, scheme, max_pages=40, max_depth=3):
+    def __init__(self, runner, scope, host, port, scheme, max_pages=40, max_depth=3, session=None):
         self.runner = runner
+        # An authenticated crawl reuses the engagement session, so pages behind a login are
+        # reachable and their endpoints are recorded like any other.
+        self.session = session
         self.scope = scope
         self.host = host
         self.port = port
@@ -131,14 +135,21 @@ class Crawler:
         queue: list[tuple[str, int]] = [(s, 0) for s in (seeds or ["/"])]
 
         def _record(method, path, params):
-            key = (method, path)
+            # Concrete paths collapse to templates: /orders/1043 and /orders/1044 are one
+            # endpoint with a path parameter, which is what an IDOR check needs to exist.
+            tmpl, path_params = template_key(path)
+            key = (method, tmpl)
             ep = endpoints.get(key)
             if ep is None:
                 ep = Endpoint(
-                    id=_slug(method, path), method=method, path=path, provenance="crawl", parameters=[]
+                    id=_slug(method, tmpl), method=method, path=tmpl, provenance="crawl", parameters=[]
                 )
                 endpoints[key] = ep
             have = {(p["name"], p["in"]) for p in ep.parameters}
+            for pp in path_params:
+                if (pp["name"], pp["in"]) not in have:
+                    ep.parameters.append(dict(pp))
+                    have.add((pp["name"], pp["in"]))
             for name, loc in params:
                 if (name, loc) not in have:
                     ep.parameters.append({"name": name, "in": loc, "type": "string"})
@@ -154,7 +165,7 @@ class Crawler:
             query = {k: v[0] for k, v in parse_qs(raw_query).items()}
             outcome = self.runner.get(
                 base_path,
-                session=None,
+                session=self.session,
                 query=query,
                 payload_class="benign-read",
                 rationale="recon crawl",
