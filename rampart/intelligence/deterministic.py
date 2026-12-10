@@ -130,6 +130,20 @@ _HHI_PATH_HINTS = (
     "magic",
     "recover",
 )
+_XXE_PATH_HINTS = (
+    "import",
+    "upload",
+    "parse",
+    "soap",
+    "feed",
+    "ingest",
+    "document",
+    "/xml",
+    "xsd",
+    "wsdl",
+    "rss",
+    "atom",
+)
 _MASS_ASSIGN_PATH_HINTS = (
     "account",
     "profile",
@@ -271,6 +285,21 @@ class DeterministicProvider(IntelligenceProvider):
                         "vuln_class": "JWT",
                         "cwe": ["CWE-347"],
                         "rationale": f"{path} is token-authenticated; test for unverified-signature JWT",
+                    }
+                )
+            if (ep.get("method") or "GET").upper() in ("POST", "PUT") and any(
+                h in plow0 for h in _XXE_PATH_HINTS
+            ):
+                hyps.append(
+                    {
+                        **common_ep,
+                        "vuln_class": "XXE",
+                        "cwe": ["CWE-611"],
+                        "requires_tier": 2,
+                        "rationale": (
+                            f"{path} takes a request body and looks like it parses XML; "
+                            "test for an external entity read in-band"
+                        ),
                     }
                 )
             if any(h in plow0 for h in _HHI_PATH_HINTS):

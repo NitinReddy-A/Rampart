@@ -510,6 +510,45 @@ WEB_CLASS_META = {
     },
 }
 
+WEB_CLASS_META["XXE"] = {
+    "title": "XML external entity (XXE) in {method} {path}",
+    "severity": "high",
+    "cwe": ["CWE-611"],
+    "owasp": {
+        "web_2025": ["A05:2021-Security Misconfiguration"],
+        "api_2023": ["API8:2023-Security Misconfiguration"],
+    },
+    "asvs": {"requirement": "V1.3.2", "level": 1},
+    "cvss": CVSS(
+        version="4.0",
+        base_score=8.2,
+        vector="CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:L/SI:N/SA:N",
+        severity="high",
+        v31_fallback={"base_score": 8.6, "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:L/A:N"},
+    ),
+    "description": (
+        "The XML parser behind {method} {path} resolves external entities, so a document the "
+        "client controls can read local files (and, out of band, reach internal services)."
+    ),
+    "impact": "Read arbitrary files readable by the service, SSRF into the internal network, and exfiltrate secrets from the host.",
+    "root_cause": "The XML parser resolves DTDs/external entities on untrusted input.",
+    "remediation": Remediation(
+        summary="Disable DTD and external-entity resolution in the XML parser.",
+        type="code_patch",
+        guidance=(
+            "Turn off DOCTYPE/DTDs and external entities (defusedxml, "
+            "FEATURE_SECURE_PROCESSING, resolve_entities=False) (CWE-611)."
+        ),
+        effort="low",
+    ),
+    "references": [
+        "https://owasp.org/www-community/vulnerabilities/XML_External_Entity_(XXE)_Processing",
+        "https://cwe.mitre.org/data/definitions/611.html",
+    ],
+    "compliance": ["SOC2:CC6.6", "ISO27001:A.8.26"],
+    "tags": ["xxe", "injection", "xml", "active"],
+}
+
 WEB_CLASSES = set(WEB_CLASS_META)
 
 # What the probe changes, for classes that don't inject through a named parameter.
@@ -520,6 +559,7 @@ _PROBE_HINTS = {
     "HOST_HEADER_INJECTION": "with an attacker-controlled Host header",
     "MASS_ASSIGNMENT": "with an extra privileged field added to the request body",
     "GRAPHQL": "with an introspection query",
+    "XXE": "with an XML body declaring an external entity",
 }
 
 
