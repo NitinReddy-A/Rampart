@@ -76,3 +76,40 @@ def test_docs_quote_the_class_count_the_registry_holds():
             f"{path.name} does not quote the {count} classes registered in "
             "rampart/validation/registry.py; docs quote docs/COVERAGE.md's number"
         )
+
+
+def _section_rows(heading: str) -> list[list[str]]:
+    """The table rows under one `### ` heading in COVERAGE.md, split into cells."""
+    text = COVERAGE.read_text(encoding="utf-8")
+    assert heading in text, f"COVERAGE.md has no '{heading}' section"
+    section = text.split(heading, 1)[1].split("\n### ", 1)[0]
+    rows = []
+    for line in section.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) < 3 or cells[0] == "Class" or set(cells[0]) <= {"-"}:
+            continue
+        rows.append(cells)
+    return rows
+
+
+def test_out_of_band_rows_sit_in_the_oracle_proven_tier():
+    # Blind SSRF and blind XXE need a second, independently injected callback that must also fire,
+    # which is the oracle-proven bar. Filing them lower would claim less proof than the oracle gives.
+    names = [cells[0] for cells in _oracle_proven_rows()]
+    for expected in ("Blind SSRF", "Blind XXE"):
+        assert any(expected in name for name in names), (
+            f"{expected} belongs in the oracle-proven tier: its oracle requires two independent callbacks"
+        )
+
+
+def test_the_single_observation_tier_holds_only_the_grpc_row():
+    rows = _section_rows("### single-observation")
+    assert rows, "the single-observation tier must still list gRPC server reflection"
+    for cells in rows:
+        assert "grpc" in cells[2].lower(), (
+            f"{cells[0]} sits in the single-observation tier but is not a gRPC observation; "
+            "a runtime class with a reproduction count belongs in oracle-proven"
+        )
