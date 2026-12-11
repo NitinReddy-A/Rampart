@@ -985,6 +985,67 @@ class Engagement:
         return {"pages": crawl.pages_visited, "added_endpoints": added}
 
     # ----------------------------------------------------------- browser
+    def _browser_xss_finding(self, ep, param, *, in_, v, kind, title, description, steps, dedupe_key):
+        """A browser-confirmed XSS finding (execution proven), for the body/stored/dynamic paths."""
+        from .schemas.finding import CVSS, Finding, Reproduction, State, Verification
+        from .util import now_iso
+
+        f = Finding(
+            engagement_id=self.pipeline.engagement_id,
+            title=title,
+            vuln_class="XSS",
+            severity="high",
+            confidence="confirmed",
+            state=State.VALIDATED,
+            cwe=["CWE-79"],
+            owasp={"web_2025": ["A03:2025-Injection"]},
+            cvss=CVSS(
+                version="4.0",
+                base_score=7.1,
+                severity="high",
+                vector="CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N",
+            ),
+            asset={
+                "type": "web",
+                "application": self.cfg.application,
+                "environment": "authorized",
+                "target": self.target_url,
+            },
+            endpoint={
+                "method": (ep.method or "GET").upper(),
+                "url": f"{self.target_url}{ep.path}",
+                "parameters": [{"name": param, "in": in_}],
+                "auth_required": False,
+            },
+            description=description,
+            impact="Script execution in the victim's browser session (session theft / account takeover).",
+            root_cause="Untrusted input reaches an executable browser context without sanitisation.",
+            reproduction=Reproduction(
+                prerequisites=["A headless browser"],
+                steps=list(steps),
+                deterministic=True,
+            ),
+            references=[
+                "https://owasp.org/www-community/attacks/xss/",
+                "https://cwe.mitre.org/data/definitions/79.html",
+            ],
+            compliance_control_refs=["SOC2:CC6.8", "ISO27001:A.8.26"],
+            dedupe_key=dedupe_key,
+            tags=["xss", kind, "browser-confirmed"],
+            verification=Verification(
+                method="headless-browser-execution",
+                validated=True,
+                validated_at=now_iso(),
+                validator="browser-oracle",
+                independent_reproduction=True,
+                reproductions=v.reproductions,
+                false_positive_checks=v.reasons + v.false_positive_checks,
+                confidence_score=0.95,
+            ),
+        )
+        f.assert_consistent()
+        return f
+
     def run_browser(self):
         """Optional headless-browser pass for DOM XSS (needs the [browser] extra + Chromium).
 
@@ -1096,6 +1157,51 @@ class Engagement:
                 )
                 f.assert_consistent()
                 findings.append(f)
+
+        # Body-borne XSS: the HTTP oracle looks for unescaped markup in the served HTML, so a body
+        # value that lands in a JS string or an attribute executes without being seen. Submitted
+        # as a real form POST in the browser; a write, so only under --active.
+        if self.cfg.active:
+            from .browser import run_body_xss_oracle
+
+            for ep in self.appmodel.endpoints:
+                if (ep.method or "GET").upper() not in ("POST", "PUT"):
+                    continue
+                if self.scope.path_excluded(ep.path):
+                    continue
+                for p in ep.parameters or []:
+                    if p.get("in") != "body" or not p.get("name"):
+                        continue
+                    v = run_body_xss_oracle(
+                        driver,
+                        self.target_url,
+                        ep.path,
+                        p["name"],
+                        allow=allow,
+                        on_request=on_request,
+                        method=(ep.method or "POST").upper(),
+                    )
+                    if not v.validated:
+                        continue
+                    findings.append(
+                        self._browser_xss_finding(
+                            ep,
+                            p["name"],
+                            in_="body",
+                            v=v,
+                            kind="body",
+                            title=f"XSS via the '{p['name']}' request-body field on {ep.method} {ep.path}",
+                            description=(
+                                f"A value submitted in the '{p['name']}' body field of "
+                                f"{ep.method} {ep.path} executes as script in the browser."
+                            ),
+                            steps=[
+                                f"Submit a form POST to {ep.path} with {p['name']}=<payload>",
+                                "Observe the injected script execute in the rendered response",
+                            ],
+                            dedupe_key=f"{self.cfg.application}:{ep.method}:{ep.path}:{p['name']}:xss-body",
+                        )
+                    )
 
         # Stored XSS (write-half): store a canary payload, then render the display page and detect
         # execution. Writes require --active; render is out-of-pipeline (in-scope URL only).

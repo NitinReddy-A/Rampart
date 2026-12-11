@@ -159,6 +159,26 @@ def _render_sequence(driver, urls, **kwargs):
     return results
 
 
+#: Builds a throwaway form on the current page and submits it. This is how a request BODY is
+#: exercised in a real browser: the navigation, its response and any script it triggers are the
+#: browser's own, exactly as a user submitting a form would produce them.
+_SUBMIT_FORM_JS = """
+(spec) => {
+  const f = document.createElement('form');
+  f.method = (spec.method || 'POST').toUpperCase();
+  f.action = spec.action || '';
+  f.style.display = 'none';
+  const i = document.createElement('input');
+  i.type = 'text';
+  i.name = spec.field;
+  i.value = spec.value;
+  f.appendChild(i);
+  document.body.appendChild(f);
+  f.submit();
+}
+"""
+
+
 def _safe_text(msg) -> str:
     try:
         return msg.text
@@ -187,7 +207,9 @@ _HARVEST_JS = """
 _API_RESOURCE_TYPES = {"fetch", "xhr", "document"}
 
 
-def _make_scope_route(allow, on_request, requests, blocked, result=None, capture_body=False):
+def _make_scope_route(
+    allow, on_request, requests, blocked, result=None, capture_body=False, last_body_wins=False
+):
     """Build a ``context.route`` handler enforcing ``allow(url, method)`` on EVERY sub-request.
 
     Shared by :meth:`PlaywrightDriver.render` and :meth:`PlaywrightDriver.discover` so the scope
@@ -243,7 +265,7 @@ def _make_scope_route(allow, on_request, requests, blocked, result=None, capture
                         route.abort("blockedbyclient")
                         return
                 # Capture the RAW top-level document body (pre-JS) for reflected-vs-DOM triage.
-                if capture_body and result is not None and not result.response_body:
+                if capture_body and result is not None and (last_body_wins or not result.response_body):
                     is_doc = method == "GET"
                     try:
                         is_doc = req.is_navigation_request()
@@ -286,6 +308,7 @@ class BrowserDriver:
         timeout: float = 10.0,
         allow=None,
         on_request=None,
+        form=None,
     ) -> RenderResult:
         raise NotImplementedError
 
@@ -329,6 +352,7 @@ class PlaywrightDriver(BrowserDriver):
         allow=None,
         on_request=None,
         browser=None,
+        form=None,
     ) -> RenderResult:
         """Render ``url`` in headless Chromium and report execution evidence.
 
@@ -364,7 +388,19 @@ class PlaywrightDriver(BrowserDriver):
                 pass
             return True
 
-        _route = _make_scope_route(allow, on_request, requests, blocked, result=result, capture_body=True)
+        # ``form`` (a spec or a list of specs) drives one or more form submissions after the page
+        # loads — a request-body probe, or the steps of a multi-step flow. With a form the LAST
+        # navigation is the document whose body matters for reflected-vs-DOM triage.
+        forms = [form] if isinstance(form, dict) else list(form or [])
+        _route = _make_scope_route(
+            allow,
+            on_request,
+            requests,
+            blocked,
+            result=result,
+            capture_body=True,
+            last_body_wins=bool(forms),
+        )
 
         try:
             # A caller may hand in a browser (see BrowserPool) to reuse one Chromium process
@@ -393,7 +429,25 @@ class PlaywrightDriver(BrowserDriver):
                     "window[fn]=function(m){try{if(h){h(String(m));}}catch(e){}"
                     "return o?o.call(window,m):undefined;};});}catch(e){}})();" % _BINDING
                 )
-                page.goto(url, wait_until="networkidle", timeout=int(timeout * 1000))
+                page.goto(
+                    url,
+                    wait_until="domcontentloaded" if forms else "networkidle",
+                    timeout=int(timeout * 1000),
+                )
+                for spec in forms:
+                    try:
+                        page.evaluate(
+                            _SUBMIT_FORM_JS,
+                            {
+                                "action": spec.get("action") or "",
+                                "method": spec.get("method") or "POST",
+                                "field": spec["field"],
+                                "value": spec["value"],
+                            },
+                        )
+                        page.wait_for_load_state("networkidle", timeout=int(timeout * 1000))
+                    except Exception as exc:  # noqa: BLE001 - a step that cannot run is recorded
+                        result.error = result.error or f"form submit failed: {_safe_text(exc)}"
                 try:
                     page.wait_for_timeout(min(500, int(timeout * 1000)))
                 except Exception:  # noqa: BLE001
@@ -531,7 +585,12 @@ class StubDriver(BrowserDriver):
         timeout: float = 10.0,
         allow=None,
         on_request=None,
+        form=None,
     ) -> RenderResult:
+        # A submitted form is part of the identity of the render for a scripted stub.
+        if form:
+            specs = [form] if isinstance(form, dict) else list(form)
+            url = url + " " + " ".join(str(s.get("value", "")) for s in specs)
         self.calls.append(url)
         for substr, resp in self._responses.items():
             if substr in url:
@@ -755,6 +814,111 @@ def run_dom_xss_oracle(
             "is_dom_sink": is_dom_sink,
             "payload": chosen_payload,
             "control_url": benign_url,
+        },
+    )
+
+
+def run_body_xss_oracle(
+    driver: BrowserDriver,
+    base_url: str,
+    path: str,
+    param: str,
+    reproductions: int = 2,
+    allow=None,
+    on_request=None,
+    host_path: str = "/",
+    method: str = "POST",
+) -> OracleVerdict:
+    """Confirm XSS delivered in a request BODY, by execution in a real browser.
+
+    The HTTP oracle looks for unescaped markup in the served HTML. A body value that lands in a
+    JavaScript string, an attribute, or a template the regex does not recognise can still execute
+    in a browser, and that is the case this covers: the value is submitted as a real form POST and
+    the resulting document has to run the canary on ``reproductions``+ renders while a benign
+    control value does not.
+
+    Unlike the DOM oracle this does NOT suppress the finding when the raw payload also appears in
+    the response body. A body parameter reflected into a script context is exactly what the HTTP
+    oracle misses, so suppressing on reflection would throw away the finding this exists for; the
+    caller keeps the same ``dedupe_key`` shape so a finding the HTTP oracle did confirm merges
+    instead of double-counting. ``controls["server_reflected"]`` records which case it was.
+    """
+    token = DOMXSS_TOKEN
+    reasons: list = []
+    fp: list = []
+    if not driver.is_available():
+        return OracleVerdict(
+            validated=False,
+            vuln_class="XSS",
+            reasons=[f"FAIL: headless-browser engine unavailable ({getattr(driver, 'install_hint', '')})"],
+            false_positive_checks=["no browser engine; cannot prove execution of a body-borne payload"],
+            controls={"token": token, "engine_available": False},
+        )
+
+    host_url = (base_url or "").rstrip("/") + (host_path if host_path.startswith("/") else "/" + host_path)
+
+    def _render(value):
+        return driver.render(
+            host_url,
+            allow=allow,
+            on_request=on_request,
+            form={"action": path, "method": method, "field": param, "value": value},
+        )
+
+    control = _render(_BENIGN_CONTROL)
+    control_executed = _executed(control, token)
+    reasons.append(
+        ("PASS" if not control_executed else "FAIL")
+        + ": the benign control value submitted in the body does NOT execute the canary"
+    )
+    fp.append(f"control executed_markers={list(control.executed_markers or [])}")
+
+    consoles: list = []
+    chosen_payload = ""
+    repro_ok = 0
+    server_reflected = False
+    for payload in _canary_payloads(token):
+        ok = 0
+        reflected = False
+        for _ in range(max(1, reproductions)):
+            r = _render(payload)
+            consoles.extend(r.console or [])
+            if payload in (r.response_body or ""):
+                reflected = True
+            if _executed(r, token):
+                ok += 1
+        if ok >= reproductions:
+            chosen_payload, repro_ok, server_reflected = payload, ok, reflected
+            break
+
+    payload_executes = repro_ok >= reproductions
+    reasons.append(
+        ("PASS" if payload_executes else "FAIL")
+        + f": the canary submitted in the body EXECUTED in the browser on {repro_ok}/{reproductions} renders"
+    )
+    fp.append(f"reproduced {repro_ok}/{reproductions} times via headless form submission")
+    fp.append(
+        "raw payload present in the response body: "
+        + str(server_reflected)
+        + " (a body value in a JS/attribute context is what the HTTP oracle cannot see)"
+    )
+
+    validated = payload_executes and not control_executed
+    return OracleVerdict(
+        validated=validated,
+        vuln_class="XSS",
+        reasons=reasons,
+        false_positive_checks=fp,
+        reproductions=repro_ok,
+        evidence=list(consoles),
+        controls={
+            "token": token,
+            "engine_available": True,
+            "control_executed": control_executed,
+            "payload_executes": payload_executes,
+            "server_reflected": server_reflected,
+            "payload": chosen_payload,
+            "form": {"action": path, "method": method, "field": param},
         },
     )
 
