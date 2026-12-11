@@ -14,6 +14,7 @@ import re
 from urllib.parse import urlparse
 
 from .oracle import OracleVerdict
+from .timing import SLEEP_SECONDS, time_based_proof
 
 # A distinctive, inert token so we can recognise our own input reflected back.
 _CANARY = "RAMPARTxk7q1"
@@ -266,6 +267,42 @@ def run_sqli_oracle(runner, hyp: dict, reproductions: int = 2) -> OracleVerdict:
     fp.append(f"baseline errored: {base_sig} (should be False)")
     decisive = error_based or boolean_based
 
+    # Time-based blind: only worth paying for when neither in-band branch proved anything, which
+    # is exactly the case the error/boolean probes cannot reach. A proven injected delay is a
+    # verdict in its own right (see validation/timing.py for the guards it has to clear).
+    if not decisive:
+        timing = time_based_proof(
+            runner,
+            path,
+            param,
+            hid,
+            label="sqli",
+            baseline_value=base_val,
+            control_value=base_val + "' AND 1=1-- -",
+            sleep_payloads=[
+                ("mysql", f"{base_val}' AND SLEEP({int(SLEEP_SECONDS)})-- -"),
+                ("postgres", f"{base_val}';SELECT pg_sleep({int(SLEEP_SECONDS)})-- -"),
+                ("mssql", f"{base_val}';WAITFOR DELAY '0:0:{int(SLEEP_SECONDS)}'-- -"),
+            ],
+        )
+        reasons.extend(timing["reasons"])
+        fp.extend(timing["fp"])
+        if timing["proven"]:
+            return OracleVerdict(
+                validated=True,
+                vuln_class="SQLI",
+                reasons=reasons,
+                false_positive_checks=fp,
+                reproductions=timing["reproductions"],
+                evidence=_collect(base, err, ctrl, t, fcond, t2, fcond2) + timing["evidence"],
+                controls={
+                    "error_based": error_based,
+                    "boolean_based": boolean_based,
+                    "timing_based": True,
+                    **timing["controls"],
+                },
+            )
+
     repro_ok = 0
     if decisive:
         for i in range(reproductions):
@@ -318,6 +355,7 @@ def run_sqli_oracle(runner, hyp: dict, reproductions: int = 2) -> OracleVerdict:
         controls={
             "error_based": error_based,
             "boolean_based": boolean_based,
+            "timing_based": False,
             "err_status": err.status,
             "base_status": base.status,
         },

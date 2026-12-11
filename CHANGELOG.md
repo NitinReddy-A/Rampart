@@ -18,6 +18,17 @@ All notable changes to Rampart are documented here. The format follows
   different bugs on one endpoint apart; findings fixed since the baseline are reported as no
   longer seen. A baseline that is missing, not JSON, or from another baseline version exits `2`
   instead of passing quietly.
+- **Time-based blind SQL injection and command injection.** The SQLi oracle proved a sink only by
+  a database error or a boolean differential, and the CMDI oracle only by a computed product, so a
+  sink that answers identically in both cases (the classic blind case) was never confirmed even
+  when it was executing the payload. Both oracles now fall back to time-based inference when the
+  in-band branches fail: an injected `SLEEP`/`pg_sleep`/`WAITFOR` (SQLi) or `sleep`/`ping` (CMDI)
+  has to delay the response by at least 2s over a fast baseline, repeat on every reproduction
+  sample, and the same-shape no-sleep control has to be fast again afterwards. A slow endpoint, a
+  slow payload shape, or a single coincidental slow response cannot confirm anything, and a probe
+  with no latency measurement never can. The branch costs nothing on a target that is not
+  vulnerable (only the failing payloads are sent, and they return immediately) and is reported as
+  `controls.timing_based` in the verdict.
 - **Blind SSRF/XXE need a second independent callback before they confirm.** A single inbound
   hit on the collaborator proved only that *something* fetched a URL — a crawler, a shared egress
   proxy, or another scanner aimed at the same listener produces the identical signal, so the

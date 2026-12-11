@@ -29,10 +29,10 @@ The default reproduction count is 2.
 | Class | `vuln_class` | Oracle | Notes |
 | --- | --- | --- | --- |
 | IDOR / BOLA | `IDOR/BOLA` | `validation/oracle.py` | cross-account read + victim signature + unauth/absent controls |
-| SQL injection | `SQLI` | `validation/web_oracles.py` | error-based **and/or** boolean-based, with a benign no-quote control |
+| SQL injection | `SQLI` | `validation/web_oracles.py`, `validation/timing.py` | error-based **and/or** boolean-based, with a benign no-quote control; when neither fires, time-based (blind) inference — an injected `SLEEP`/`pg_sleep`/`WAITFOR` must clear a fast baseline by 2s, repeat on every sample, and the same-shape no-sleep control must be fast again afterwards |
 | Reflected XSS | `XSS` | `validation/web_oracles.py` | unescaped markup in an HTML context; encoded-reflection control |
 | Open redirect | `OPEN_REDIRECT` | `validation/web_oracles.py` | off-site `Location` vs a local-path control (canary host never fetched) |
-| Command injection | `CMDI` | `validation/more_oracles.py` | computed proof: injects `; echo $((A*B))` with fresh random A,B each round and requires the *product* (which the payload never contains literally) in the response, absent from a benign control — reflection cannot satisfy it |
+| Command injection | `CMDI` | `validation/more_oracles.py` | computed proof: injects `; echo $((A*B))` with fresh random A,B each round and requires the *product* (which the payload never contains literally) in the response, absent from a benign control — reflection cannot satisfy it; when that fails, the same time-based guards as SQL injection (`sleep`/`ping` payloads) |
 | SSTI | `SSTI` | `validation/more_oracles.py` | arithmetic differential (`{{1337*1338}}` → `1788906`) |
 | JWT `alg=none` | `JWT` | `validation/more_oracles.py` | forged token accepted **and** unauth rejected (defect isolated to signature verification) |
 | Host-header injection | `HOST_HEADER_INJECTION` | `validation/more_oracles.py` | crafted `Host` reflected; legitimate Host is clean |
