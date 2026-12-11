@@ -902,7 +902,7 @@ class Engagement:
                 "hypotheses": len(result.hypotheses or []),
                 "findings": len(result.findings or []),
                 "recon_pages": getattr(self, "recon_pages", 0),
-                "browser_pages": getattr(self, "browser_discovered", 0),
+                "browser_endpoints": getattr(self, "browser_discovered", 0),
                 "requests_denied": denied,
                 "scan_complete": bool(result.complete),
             }

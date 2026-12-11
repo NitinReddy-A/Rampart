@@ -181,6 +181,9 @@ def render_html(rb) -> str:
                 f"<span>{_esc(st['duration'])}</span>"
                 f'<span class="sub">{_esc(detail)}</span></div>'
             )
+        # One counter per row, deliberately: in a two-column grid the value of the left column sits
+        # right beside the label of the right column, and "endpoints_tested 0" was read off a panel
+        # whose data said 17. A number this panel exists to show must not be ambiguous.
         counter_rows = "".join(
             f'<div class="row"><span>{_esc(k)}</span><b>{_esc(v)}</b></div>'
             for k, v in sorted(run["counters"].items())
@@ -193,7 +196,7 @@ def render_html(rb) -> str:
             + "".join(rows)
             + (
                 '<div class="runsub">Counters — did this run look at anything?</div>'
-                f'<div class="grid2">{counter_rows}</div>'
+                f"<div>{counter_rows}</div>"
                 if counter_rows
                 else ""
             )

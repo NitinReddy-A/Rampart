@@ -94,7 +94,9 @@ All notable changes to Rampart are documented here. The format follows
   reads, still could not distinguish a clean target from a scan that skipped a stage or crashed
   halfway. Markdown, HTML and JSON reports now carry the run: a per-stage table with status,
   duration and detail (a skipped stage says why, a failed one shows its error), the counters, and
-  the warnings, with a "2 stage(s) ok, 1 skipped, 1 errored" line up top. A scan recorded before
+  the warnings, with a "2 stage(s) ok, 1 skipped, 1 errored" line up top. Counters render one per
+  row so a value cannot be read against the neighbouring label, and the browser pass reports
+  `browser_endpoints` (what it actually counts) rather than `browser_pages`. A scan recorded before
   the manifest existed renders exactly as before, with no empty section.
 - **Finding-driven escalation (`--deep`).** A *confirmed* finding now deterministically spawns
   bounded, deduped, oracle-proven follow-up tests — the other injection classes on a parameter
