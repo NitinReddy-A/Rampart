@@ -18,6 +18,13 @@ All notable changes to Rampart are documented here. The format follows
   different bugs on one endpoint apart; findings fixed since the baseline are reported as no
   longer seen. A baseline that is missing, not JSON, or from another baseline version exits `2`
   instead of passing quietly.
+- **Blind SSRF/XXE need a second independent callback before they confirm.** A single inbound
+  hit on the collaborator proved only that *something* fetched a URL — a crawler, a shared egress
+  proxy, or another scanner aimed at the same listener produces the identical signal, so the
+  finding was confirmed on one reproduction. Each scanner now re-injects a fresh token after the
+  first callback and only confirms when that second, independent token also calls back
+  (`verification.reproductions` is 2, both tokens recorded in the false-positive checks). If only
+  the first token ever fires, nothing is reported.
 - **Request bodies and path parameters are tested, not just query strings.** Web hypotheses were
   enumerated from query parameters only, so a JSON body on a POST or an identifier inside the
   path was never fuzzed. Each hypothesis now records where its parameter lives (`param_in`:

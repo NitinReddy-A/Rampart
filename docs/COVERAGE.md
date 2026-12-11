@@ -51,8 +51,8 @@ A class with **no** registered oracle can never be confirmed (fail-closed, `vali
 
 | Class | `vuln_class` | Source | Evidence |
 | --- | --- | --- | --- |
-| Blind SSRF | `SSRF` | `rampart/oob/blind.py` | out-of-band callback for a unique token + a never-injected control token that stays silent; `reproductions=1`. Needs `--oob`. |
-| Blind XXE | `XXE` | `rampart/oob/blind.py` | external-entity callback + silent control token; `reproductions=1`. Needs `--oob`. XXE is **only** tested out-of-band (no in-band XXE oracle). |
+| Blind SSRF | `SSRF` | `rampart/oob/blind.py` | out-of-band callback for a unique token, a second independently injected token that must also call back, + a never-injected control token that stays silent; `reproductions=2`. Needs `--oob`. |
+| Blind XXE | `XXE` | `rampart/oob/blind.py` | external-entity callback, a second fresh entity that must also call back, + silent control token; `reproductions=2`. Needs `--oob`. XXE is **only** tested out-of-band (no in-band XXE oracle). |
 | gRPC server reflection | `information-disclosure` | `rampart/grpc_scan/scan.py` | reflection lists services (a single deterministic observation); `reproductions=1`. Needs `--grpc`. |
 
 gRPC also emits, under `--grpc --active`, a `GRPC_UNAUTH_METHOD` finding that **is** oracle-grade
