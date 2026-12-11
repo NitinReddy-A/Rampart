@@ -212,16 +212,20 @@ Full map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What it tests
 
-Most runtime classes have an independent oracle (a probe, a negative control, and 2+ reproductions
-from a clean state) before anything is called *confirmed*. Two honest exceptions: out-of-band blind
-SSRF/XXE and gRPC server reflection confirm on one reproduction plus a negative control, and the
+15 oracle-validated runtime classes have an independent oracle (a probe, a negative control, and 2+
+reproductions from a clean state) before anything is called *confirmed*, and `docs/COVERAGE.md`
+lists them by proof path, so the in-band, out-of-band and browser-executed variants of one class are
+separate rows there. One honest exception remains among the runtime classes: gRPC server reflection
+confirms on a single deterministic observation. Out-of-band blind SSRF and XXE used to be the other
+exception; they now need a second, independently injected callback that must also fire plus a
+control token that stays silent, so they clear the same bar as everything else. The
 misconfiguration, security-header, and sensitive-file checks are single observations re-checked on a
 second request. Every class's evidence tier is in [docs/COVERAGE.md](docs/COVERAGE.md). The built-in
 checks need no external tools.
 
 | Area | Checks | Turn on with |
 | --- | --- | --- |
-| **Web & API** | IDOR/BOLA, broken function-level authz, SQL injection, XSS, SSTI, SSRF, OS command injection, path traversal, open redirect, host-header injection, JWT `alg=none`, excessive data exposure, mass assignment, GraphQL introspection | default (`--active` for write probes) |
+| **Web & API** | IDOR/BOLA, broken function-level authz, SQL injection (error-, boolean- and time-based), XSS, SSTI, SSRF, OS command injection (computed and time-based), path traversal, open redirect, host-header injection, JWT `alg=none`, excessive data exposure, mass assignment, GraphQL introspection, in-band XXE | default (`--active` for write probes) |
 | **Misconfiguration** | security headers, permissive CORS, cookie flags, clickjacking, exposed files (`.env`, `.git`, backups), version disclosure | default |
 | **Deep auth** | weak JWT signing secrets, expiry not enforced | `--authz` |
 | **API depth** | HTTP verb tampering, GraphQL depth abuse | `--api-scan` |

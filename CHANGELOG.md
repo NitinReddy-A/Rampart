@@ -135,6 +135,15 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **The docs no longer understate or overstate coverage.** `docs/COVERAGE.md` is the
+  authoritative list and the other docs had drifted from it: README's class table omitted in-band
+  XXE and the time-based (blind) branches, its exceptions paragraph still said out-of-band blind
+  SSRF/XXE confirm on a single reproduction when they have needed a second independent callback
+  since that fix, `POSITIONING.md` still said 14 classes, and `ARCHITECTURE.md` described the
+  browser engine as DOM and stored XSS only and had no line for `reporting/baseline.py`. The count
+  the docs quote is now the one the registry holds (15), and `tests/test_docs_claims.py` fails if a
+  class advertised as oracle-proven has no oracle registered, if a registered oracle is missing from
+  COVERAGE.md, or if the quoted count drifts from the registry.
 - **A typo in a scope file can no longer widen the authorization.** Unknown keys are rejected at
   the top level and inside `scope`, `out_of_scope`, `in_scope` entries, `authorization`,
   `test_accounts` and `notify`, so a misspelled `paths_include` or `path_exclude` fails the run

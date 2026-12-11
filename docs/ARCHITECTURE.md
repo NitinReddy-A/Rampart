@@ -68,7 +68,7 @@ is in [COVERAGE.md](COVERAGE.md).
 | `rampart/appmodel/` | Builds the application model (endpoints, roles, principals, object ownership). |
 | `rampart/recon/` | Scope-gated crawler — discovers endpoints/params and fingerprints tech with no spec. |
 | `rampart/workers/` | The supervisor (phase state machine) and the per-class workers that gather initial signal. |
-| `rampart/validation/` | The **oracles** — independent re-derivation of proof, and the registry that maps a class to its oracle. Only oracles confirm. |
+| `rampart/validation/` | The **oracles** — independent re-derivation of proof, and the registry that maps a class to its oracle. Only oracles confirm. `timing.py` is the shared time-based (blind) inference the SQLi and command-injection oracles fall back to. |
 | `rampart/orchestration/` | The DAG task graph + bounded concurrent scheduler that runs the above in parallel, and `escalation.py` — the deterministic, capped, deduped finding-driven deep-scan policy (`--deep`). |
 
 ### The checks
@@ -85,7 +85,7 @@ is in [COVERAGE.md](COVERAGE.md).
 | `rampart/apiscan/` | HTTP verb-tampering + GraphQL depth. |
 | `rampart/grpc_scan/` | gRPC reflection exposure + per-RPC method checks. |
 | `rampart/oob/` | Out-of-band collaborator for blind SSRF/XXE. |
-| `rampart/browser/` | Headless-browser engine for DOM & stored XSS. |
+| `rampart/browser/` | Headless-browser engine: JS/DOM and fetch/XHR discovery, and execution-proven DOM, stored, path-parameter and request-body XSS, rendered as the scope's test account when one is configured. |
 | `rampart/llm/` | OWASP LLM Top 10 probes for an authorized LLM endpoint — 4 of the risk categories (LLM01 prompt injection + jailbreak, LLM05 improper output handling, LLM07/LLM02 leakage). |
 
 ### Reason, exploit, report
@@ -98,7 +98,7 @@ is in [COVERAGE.md](COVERAGE.md).
 | `rampart/correlation/` | Links findings into attack chains and computes a risk score. |
 | `rampart/remediation/` | Advisory patch suggestions (never auto-applied). |
 | `rampart/compliance/` | Maps findings to eight frameworks (SOC 2, ISO 27001, PCI DSS, NIST/FedRAMP, HIPAA, GDPR, OWASP ASVS, CIS). |
-| `rampart/reporting/` | Findings → JSON / SARIF / Markdown / HTML / SOC 2 / compliance. |
+| `rampart/reporting/` | Findings → JSON / SARIF / Markdown / HTML / SOC 2 / compliance, plus `baseline.py`: the finding fingerprint and diff behind `--baseline` / `--baseline-out`. |
 | `rampart/store/` | Run persistence — file-based by default, SQL (SQLite/Postgres) for multi-tenant. |
 
 ### Surfaces
