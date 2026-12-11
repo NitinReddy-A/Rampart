@@ -1019,10 +1019,19 @@ class Engagement:
             if self.scope.path_excluded(ep.path):
                 continue
             for p in ep.parameters or []:
-                if p.get("in") != "query" or not p.get("name"):
+                # A query parameter is the usual case; a path segment is where route-based DOM
+                # XSS lives (a route rendered from location.pathname), and the browser pass used
+                # to skip it entirely.
+                if p.get("in") not in ("query", "path") or not p.get("name"):
                     continue
                 v = run_dom_xss_oracle(
-                    driver, self.target_url, ep.path, p["name"], allow=allow, on_request=on_request
+                    driver,
+                    self.target_url,
+                    ep.path,
+                    p["name"],
+                    allow=allow,
+                    on_request=on_request,
+                    param_in=p.get("in"),
                 )
                 if not v.validated:
                     continue

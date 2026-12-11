@@ -36,6 +36,14 @@ All notable changes to Rampart are documented here. The format follows
   first callback and only confirms when that second, independent token also calls back
   (`verification.reproductions` is 2, both tokens recorded in the false-positive checks). If only
   the first token ever fires, nothing is reported.
+- **The browser pass tests path parameters.** It only ever built `?param=payload` URLs, so a path
+  segment was never rendered in a browser at all — the HTTP hypotheses enumerate path parameters,
+  but route-based DOM XSS (a route rendered from `location.pathname` into `innerHTML`) was not
+  covered by anything. The DOM-XSS oracle now takes the parameter's location and fills the path
+  segment (percent-encoded, as a real client sends it) instead of the query string, and the
+  browser pass admits path parameters alongside query ones. The execution proof, the benign
+  control and the server-reflected dedupe are unchanged, so a path parameter that merely reflects
+  the payload server-side is still deduped to the reflected-XSS oracle rather than double-counted.
 - **In-band XXE oracle.** XXE was only tested out-of-band, so an endpoint that reflects the parsed
   document (the commonest shape of the bug) was found only when a collaborator was configured and
   reachable, and confirmed on a single callback. `XXE` is now a registered oracle class: a POST
