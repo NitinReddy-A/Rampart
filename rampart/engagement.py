@@ -974,7 +974,13 @@ class Engagement:
             actor_role="browser-discover",
         )
         on_request = audited_on_request(guard)
-        crawl = browser_discover(PlaywrightDriver(), self.target_url, allow=allow, on_request=on_request)
+        crawl = browser_discover(
+            PlaywrightDriver(),
+            self.target_url,
+            allow=allow,
+            on_request=on_request,
+            headers=self._browser_auth_headers(),
+        )
         added = merge_into_model(self.appmodel, crawl)
         self.browser_discovered = added
         self._note(
@@ -1046,6 +1052,26 @@ class Engagement:
         f.assert_consistent()
         return f
 
+    def _browser_auth_headers(self) -> dict:
+        """The auth header the browser passes should carry, or ``{}`` for an anonymous pass.
+
+        The browser issues its own requests, so it never went through the runner's session: both
+        browser passes rendered anonymously and missed every page behind the login, even when the
+        scope carried a test account. They now use the same credential the runner uses
+        (``SessionManager.auth_headers``) for the scope's first test account. A failed login
+        degrades to the anonymous pass with a note instead of failing it, like the crawl does.
+        """
+        accounts = list(getattr(self.scope, "test_accounts", None) or [])
+        if not accounts:
+            return {}
+        try:
+            headers = self.sessions.auth_headers(accounts[0].id)
+        except Exception as exc:  # noqa: BLE001 - a failed login must not stop the browser pass
+            self._note("browser", f"browser pass fell back to anonymous: {exc}")
+            return {}
+        self._note("browser", f"browser pass authenticated as {accounts[0].id}")
+        return headers
+
     def run_browser(self):
         """Optional headless-browser pass for DOM XSS (needs the [browser] extra + Chromium).
 
@@ -1073,6 +1099,7 @@ class Engagement:
         )
         on_request = audited_on_request(guard)
         driver = PlaywrightDriver()
+        auth_headers = self._browser_auth_headers()
         findings = []
         for ep in self.appmodel.endpoints:
             if (ep.method or "GET").upper() != "GET":
@@ -1093,6 +1120,7 @@ class Engagement:
                     allow=allow,
                     on_request=on_request,
                     param_in=p.get("in"),
+                    headers=auth_headers,
                 )
                 if not v.validated:
                     continue
@@ -1242,7 +1270,13 @@ class Engagement:
                 )
                 read_url = f"{self.target_url}{ep.path}"
                 v = run_stored_xss_oracle(
-                    driver, bool(w.executed), read_url, token, allow=allow, on_request=on_request
+                    driver,
+                    bool(w.executed),
+                    read_url,
+                    token,
+                    allow=allow,
+                    on_request=on_request,
+                    headers=auth_headers,
                 )
                 if not v.validated:
                     continue

@@ -78,6 +78,12 @@ All notable changes to Rampart are documented here. The format follows
 - **Authenticated crawl.** With a test account in the scope, the crawl runs on the engagement
   session, so pages behind the login are mapped instead of only the anonymous surface. A failed
   login falls back to the anonymous crawl and says so in the stage log.
+- **Authenticated browser sweep.** The Playwright pass rendered anonymously, so every page behind
+  the test account's login was invisible to it even though the HTTP runner and the crawl already
+  authenticated. With a test account in the scope, each render now carries that account's auth
+  header (the same credential the runner uses), and a failed login falls back to the anonymous
+  sweep with a note in the stage log instead of failing the pass. DOM and stored XSS behind a login
+  are now reachable, and a black-box scope renders exactly as before.
 - **Run manifest.** Every run writes `manifest.json` beside its evidence: per stage (recon, dast,
   sast, exploitation, agents) a status, a duration and a one-line detail, plus counters for
   endpoints tested, hypotheses, findings, pages crawled, requests denied and whether the scan

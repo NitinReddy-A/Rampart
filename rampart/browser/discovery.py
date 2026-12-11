@@ -140,6 +140,7 @@ def browser_discover(
     on_request=None,
     timeout: float = 10.0,
     seeds=None,
+    headers: dict | None = None,
 ) -> CrawlResult:
     """Render the seed URL(s) with ``driver`` and return a :class:`CrawlResult` of browser-provenance
     endpoints, ready for :func:`rampart.recon.merge_into_model` — the SAME merge the crawler uses.
@@ -161,7 +162,7 @@ def browser_discover(
     for seed in seeds or ["/"]:
         seed = str(seed)
         page_url = seed if "://" in seed else base + (seed if seed.startswith("/") else "/" + seed)
-        r = driver.discover(page_url, allow=allow, on_request=on_request, timeout=timeout)
+        r = driver.discover(page_url, allow=allow, on_request=on_request, timeout=timeout, headers=headers)
         if getattr(r, "error", ""):
             continue
         pages += 1

@@ -132,6 +132,9 @@ Stated plainly so expectations are correct:
   **JS/DOM + fetch/XHR discovery**: it renders the target, harvests anchors and form actions from the
   post-JS DOM plus the in-scope fetch/XHR/document requests the page issues, and merges those as
   `provenance=browser` endpoints so the normal oracles test them (`rampart/browser/discovery.py`).
+  The browser pass authenticates the same way the crawl does: with a test account in the scope,
+  every render carries that account's auth header, so a DOM or stored XSS behind the login is
+  reachable; a failed login falls back to the anonymous sweep and says so in the stage log.
   It renders the target entry point (not a full client-side BFS/router crawl), and all discovery is
   scope-gated by the same `allow` predicate the engine's route-guard enforces — an out-of-scope link
   or request is never navigated, collected, or added to the model.

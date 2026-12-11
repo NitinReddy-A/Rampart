@@ -699,6 +699,7 @@ def run_dom_xss_oracle(
     allow=None,
     on_request=None,
     param_in: str = "query",
+    headers: dict | None = None,
 ) -> OracleVerdict:
     """Confirm *DOM-based* XSS by *execution*, and DEDUPE it from server-reflected XSS (C-4).
 
@@ -729,7 +730,7 @@ def run_dom_xss_oracle(
         )
 
     def _render(u):
-        return driver.render(u, allow=allow, on_request=on_request)
+        return driver.render(u, allow=allow, on_request=on_request, headers=headers)
 
     def _url_for(value: str) -> str:
         """Where the value goes: the query string, or the path segment the parameter occupies.
@@ -931,6 +932,7 @@ def run_stored_xss_oracle(
     reproductions: int = 2,
     allow=None,
     on_request=None,
+    headers: dict | None = None,
 ) -> OracleVerdict:
     """Confirm *stored* XSS — the read/verify half only.
 
@@ -967,6 +969,7 @@ def run_stored_xss_oracle(
             [read_url] * max(1, reproductions),
             allow=allow,
             on_request=on_request,
+            headers=headers,
         )
         for r in reads:
             consoles.extend(r.console or [])
