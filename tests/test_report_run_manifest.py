@@ -129,3 +129,19 @@ def test_durations_are_human_readable():
     assert fmt_duration(1234) == "1.2 s"
     assert fmt_duration(125_000) == "2 m 05 s"
     assert fmt_duration(None) == "—"
+
+
+def test_stage_durations_are_measured_not_placeholder():
+    # A table that always reads zero would be worse than no table: pin that the numbers come from
+    # the stage clock. (The report renders what the manifest measured; this proves it measures.)
+    import time
+
+    man = RunManifest()
+    man.mark("dast")
+    time.sleep(0.02)
+    man.done("dast")
+    assert man.stages[0].duration_ms >= 15, man.stages[0].duration_ms
+    assert man.as_dict()["stages"][0]["duration_ms"] >= 15
+    # ... and a stage that never finished has no invented duration.
+    man.mark("agents")
+    assert man.as_dict()["stages"][1]["duration_ms"] is None
