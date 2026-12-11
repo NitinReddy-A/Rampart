@@ -7,6 +7,11 @@ All notable changes to Rampart are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A test that keeps the three report formats saying the same thing.** The run counters are what
+  let a reader tell a clean target from a scan that skipped a stage, so `tests/test_report_counter_parity.py`
+  runs the demo target once and asserts the JSON, the Markdown and the HTML report carry the same
+  counter keys with the same values, which fails if a counter is added to one format and forgotten
+  in another.
 - **Baseline / diff mode for the CI gate (`--baseline`, `--baseline-out`).** A gate that fails on
   findings a repository already has can never be switched on, so teams either skip it or accept a
   permanently red build. `--baseline-out` records this run's findings as a baseline;
