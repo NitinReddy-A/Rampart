@@ -36,6 +36,13 @@ All notable changes to Rampart are documented here. The format follows
   first callback and only confirms when that second, independent token also calls back
   (`verification.reproductions` is 2, both tokens recorded in the false-positive checks). If only
   the first token ever fires, nothing is reported.
+- **In-band XXE oracle.** XXE was only tested out-of-band, so an endpoint that reflects the parsed
+  document (the commonest shape of the bug) was found only when a collaborator was configured and
+  reachable, and confirmed on a single callback. `XXE` is now a registered oracle class: a POST
+  document declaring an external entity for `file:///etc/passwd` has to return a real passwd root
+  line, the same document with an *internal* entity must not leak it (an endpoint that serves the
+  file regardless of input is not XXE), a reflected payload can never satisfy the signature, and
+  the disclosure has to reproduce twice. `--active` is required because the probe is a POST.
 - **Request bodies and path parameters are tested, not just query strings.** Web hypotheses were
   enumerated from query parameters only, so a JSON body on a POST or an identifier inside the
   path was never fuzzed. Each hypothesis now records where its parameter lives (`param_in`:

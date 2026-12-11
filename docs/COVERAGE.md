@@ -39,6 +39,7 @@ The default reproduction count is 2.
 | Excessive data exposure | `EXCESSIVE_DATA` | `validation/more_oracles.py` | sensitive field names in an authenticated response |
 | Mass assignment / BOPLA | `MASS_ASSIGNMENT` | `validation/more_oracles.py` | privileged field persisted; needs `--active` (write) |
 | GraphQL introspection | `GRAPHQL` | `validation/more_oracles.py` | schema returned to an anonymous client |
+| In-band XXE | `XXE` | `validation/more_oracles.py` | external entity to `file:///etc/passwd` must return a real passwd root line; the same document with an *internal* entity must not leak it; 2 reproductions. Needs `--active` (POST). |
 | Broken function-level authz | `BFLA` | `validation/more_oracles.py` | structural proof: low-priv principal gets a 200 privileged **aggregate** (JSON list of 2+ records) while an unauthenticated request is rejected (401/403); no marker, a bare 200 never confirms |
 | Server-side request forgery | `SSRF` (in-band) | `validation/more_oracles.py` | cloud-metadata/IMDS **content** signature (`AccessKeyId`/`SecretAccessKey`/`iam-role`/`computeMetadata`/…); a benign external fetch and a reflected metadata URL do not match |
 | Path traversal | `PATH_TRAVERSAL` | `validation/more_oracles.py` | real file-content signature (unix `/etc/passwd` `root:…:0:0:` line, or a Windows `boot.ini`/`win.ini` banner); a reflected path (e.g. `../../etc/passwd`) does not match |
@@ -52,7 +53,7 @@ A class with **no** registered oracle can never be confirmed (fail-closed, `vali
 | Class | `vuln_class` | Source | Evidence |
 | --- | --- | --- | --- |
 | Blind SSRF | `SSRF` | `rampart/oob/blind.py` | out-of-band callback for a unique token, a second independently injected token that must also call back, + a never-injected control token that stays silent; `reproductions=2`. Needs `--oob`. |
-| Blind XXE | `XXE` | `rampart/oob/blind.py` | external-entity callback, a second fresh entity that must also call back, + silent control token; `reproductions=2`. Needs `--oob`. XXE is **only** tested out-of-band (no in-band XXE oracle). |
+| Blind XXE | `XXE` | `rampart/oob/blind.py` | external-entity callback, a second fresh entity that must also call back, + silent control token; `reproductions=2`. Needs `--oob`. An endpoint that reflects the parsed document is covered by the in-band `XXE` oracle instead. |
 | gRPC server reflection | `information-disclosure` | `rampart/grpc_scan/scan.py` | reflection lists services (a single deterministic observation); `reproductions=1`. Needs `--grpc`. |
 
 gRPC also emits, under `--grpc --active`, a `GRPC_UNAUTH_METHOD` finding that **is** oracle-grade

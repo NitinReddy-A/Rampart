@@ -20,6 +20,7 @@ from .more_oracles import (
     run_ssrf_oracle,
     run_ssti_oracle,
     run_traversal_oracle,
+    run_xxe_oracle,
 )
 from .oracle import run_bola_oracle
 from .web_oracles import run_redirect_oracle, run_sqli_oracle, run_xss_oracle
@@ -69,6 +70,10 @@ def _mass_assign(runner, sessions, hyp, reproductions):
     return run_mass_assignment_oracle(runner, hyp, reproductions=reproductions)
 
 
+def _xxe(runner, sessions, hyp, reproductions):
+    return run_xxe_oracle(runner, hyp, reproductions=reproductions)
+
+
 def _graphql(runner, sessions, hyp, reproductions):
     return run_graphql_oracle(runner, hyp, reproductions=reproductions)
 
@@ -88,6 +93,7 @@ ORACLES = {
     "HOST_HEADER_INJECTION": _hhi,
     "MASS_ASSIGNMENT": _mass_assign,
     "GRAPHQL": _graphql,
+    "XXE": _xxe,
 }
 
 
