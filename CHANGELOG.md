@@ -7,6 +7,10 @@ All notable changes to Rampart are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A test that pins the version to one source.** `rampart/version.py` is the only place the
+  number lives: `pyproject.toml` reads it through a dynamic attr, the CLI prints it, and the
+  changelog's newest release heading records it. `tests/test_version_single_source.py` fails if
+  any of those four disagree, so a release cannot publish a number its own notes contradict.
 - **Baseline / diff mode for the CI gate (`--baseline`, `--baseline-out`).** A gate that fails on
   findings a repository already has can never be switched on, so teams either skip it or accept a
   permanently red build. `--baseline-out` records this run's findings as a baseline;
