@@ -41,6 +41,11 @@ h1{font-size:24px;margin:0 0 2px;letter-spacing:-.01em;}
 @media(max-width:640px){.grid2{grid-template-columns:1fr;}}
 .row{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:14px;}
 .row b{font-weight:600;} .ok{color:var(--good);font-weight:600;}
+.runrow{display:grid;grid-template-columns:110px 78px 66px 1fr;gap:10px;align-items:baseline;
+  padding:5px 0;border-bottom:1px dashed var(--line);font-size:14px;}
+.runrow .sub{font-size:13px;}
+.runsub{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 4px;}
+@media(max-width:640px){.runrow{grid-template-columns:96px 1fr;}}
 .finding{background:var(--card);border:1px solid var(--line);border-left-width:5px;border-radius:12px;
   margin:14px 0;box-shadow:var(--shadow);overflow:hidden;}
 .finding summary{cursor:pointer;list-style:none;padding:14px 18px;display:flex;gap:12px;align-items:center;}
@@ -159,6 +164,45 @@ def render_html(rb) -> str:
     coverage_html = "".join(
         f'<div class="row"><span>{_esc(k)}</span><b>{_esc(v)}</b></div>' for k, v in coverage
     )
+
+    # The run itself: which stages ran, how long each took, and the counters that show the scan
+    # looked at something. Absent for a scan recorded before the manifest existed.
+    run = rb.run_summary()
+    run_html = ""
+    if run is not None:
+        rows = []
+        for st in run["stages"]:
+            status = st["status"] or "—"
+            cls = "ok" if status == "ok" else ""
+            detail = st["error"] or st["detail"] or "—"
+            rows.append(
+                f'<div class="runrow"><b>{_esc(st["name"])}</b>'
+                f'<span class="{cls}">{_esc(status)}</span>'
+                f"<span>{_esc(st['duration'])}</span>"
+                f'<span class="sub">{_esc(detail)}</span></div>'
+            )
+        # One counter per row, deliberately: in a two-column grid the value of the left column sits
+        # right beside the label of the right column, and "endpoints_tested 0" was read off a panel
+        # whose data said 17. A number this panel exists to show must not be ambiguous.
+        counter_rows = "".join(
+            f'<div class="row"><span>{_esc(k)}</span><b>{_esc(v)}</b></div>'
+            for k, v in sorted(run["counters"].items())
+        )
+        warn_html = "".join(f"<li>{_esc(w)}</li>" for w in run["warnings"])
+        run_html = (
+            '<div class="panel"><h2>Run</h2>'
+            f'<div class="sub">{run["stages_ok"]} stage(s) ok · {run["stages_skipped"]} skipped · '
+            f"{run['stages_errored']} errored · {_esc(run['total_stage_duration'])} of stage time</div>"
+            + "".join(rows)
+            + (
+                '<div class="runsub">Counters — did this run look at anything?</div>'
+                f"<div>{counter_rows}</div>"
+                if counter_rows
+                else ""
+            )
+            + (f'<div class="runsub">Warnings</div><ul class="checks">{warn_html}</ul>' if warn_html else "")
+            + "</div>"
+        )
 
     corr = scan.get("correlation") or {}
     chains = corr.get("chains") or []
@@ -349,6 +393,7 @@ discipline visible.</div>
 <div class="panel"><h2>Executive summary</h2><div>{_esc(rb.executive_summary(m))}</div></div>
 <div class="panel"><h2>Safety posture</h2><div class="grid2">{posture_html}</div></div>
 <div class="panel"><h2>Coverage &amp; methodology</h2><div class="grid2">{coverage_html}</div></div>
+{run_html}
 {chains_html}
 {exploit_html}
 {roadmap_html}

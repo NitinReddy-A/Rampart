@@ -13,7 +13,7 @@ import json
 from ..schemas.finding import State
 from ..util import endpoint_key
 from ..version import __version__
-from .mdsafe import md, md_code, md_fence, md_join
+from .mdsafe import md, md_cell, md_code, md_fence, md_join
 from .status import (
     SEV_ORDER,
     SEV_RANK,
@@ -28,6 +28,20 @@ from .status import (
 _SEV_ORDER = SEV_RANK
 # Same weights the correlation engine uses for the aggregate risk score.
 _SEV_WEIGHT = {"critical": 40, "high": 25, "medium": 10, "low": 3, "info": 1}
+
+
+def fmt_duration(ms) -> str:
+    """A stage duration a human reads at a glance: 340 ms, 1.2 s, 2 m 05 s."""
+    try:
+        ms = int(ms)
+    except (TypeError, ValueError):
+        return "—"
+    if ms < 1000:
+        return f"{ms} ms"
+    if ms < 60_000:
+        return f"{ms / 1000:.1f} s"
+    minutes, seconds = divmod(round(ms / 1000), 60)
+    return f"{minutes} m {seconds:02d} s"
 
 
 def _risk_band(score: int) -> str:
@@ -144,6 +158,55 @@ class ReportBuilder:
         self.budget = budget_snapshot or {}
         self.audit_events = audit_events
 
+    # ------------------------------------------------------- run manifest
+    def run_manifest(self) -> dict | None:
+        """The run manifest persisted with this scan, if there is one.
+
+        The manifest answers the question a findings list cannot: which stages actually ran, how
+        long each took, and whether the run looked at anything at all. It is read from the stored
+        scan so a report regenerated later renders the same run."""
+        manifest = (self.scan or {}).get("manifest")
+        return manifest if isinstance(manifest, dict) and manifest.get("stages") is not None else None
+
+    def run_summary(self) -> dict | None:
+        """The manifest shaped for a report: stages with readable durations, plus the counts that
+        separate a clean run from a run that skipped its work."""
+        manifest = self.run_manifest()
+        if manifest is None:
+            return None
+        stages = []
+        for st in manifest.get("stages") or []:
+            if not isinstance(st, dict):
+                continue
+            stages.append(
+                {
+                    "name": str(st.get("name") or ""),
+                    "status": str(st.get("status") or ""),
+                    "duration_ms": st.get("duration_ms"),
+                    "duration": fmt_duration(st.get("duration_ms")),
+                    "detail": str(st.get("detail") or ""),
+                    "error": str(st.get("error") or ""),
+                }
+            )
+        by_status = {}
+        for st in stages:
+            by_status[st["status"]] = by_status.get(st["status"], 0) + 1
+        return {
+            "engagement_id": manifest.get("engagement_id", ""),
+            "target": manifest.get("target", ""),
+            "version": manifest.get("version", ""),
+            "started_at": manifest.get("started_at"),
+            "finished_at": manifest.get("finished_at"),
+            "total_stage_ms": manifest.get("total_stage_ms", 0),
+            "total_stage_duration": fmt_duration(manifest.get("total_stage_ms", 0)),
+            "stages": stages,
+            "stages_ok": by_status.get("ok", 0),
+            "stages_skipped": by_status.get("skipped", 0),
+            "stages_errored": by_status.get("error", 0),
+            "counters": dict(manifest.get("counters") or {}),
+            "warnings": list(manifest.get("warnings") or []),
+        }
+
     # ------------------------------------------------------------ metrics
     def _endpoints_tested(self) -> int:
         """Distinct endpoints the oracles tested. Derived from the stored hypotheses when present,
@@ -220,20 +283,20 @@ class ReportBuilder:
 
     # --------------------------------------------------------------- JSON
     def to_json(self) -> str:
-        return json.dumps(
-            {
-                "tool": {"name": "rampart", "version": __version__},
-                "engagement": {
-                    "ticket": self.scope.authorization.ticket,
-                    "owner": self.scope.authorization.owner,
-                    "authorized_by": self.scope.authorization.authorized_by,
-                },
-                "metrics": self.metrics(),
-                "findings": [f.to_dict() for f in self.findings],
+        doc = {
+            "tool": {"name": "rampart", "version": __version__},
+            "engagement": {
+                "ticket": self.scope.authorization.ticket,
+                "owner": self.scope.authorization.owner,
+                "authorized_by": self.scope.authorization.authorized_by,
             },
-            indent=2,
-            default=str,
-        )
+            "metrics": self.metrics(),
+            "findings": [f.to_dict() for f in self.findings],
+        }
+        run = self.run_summary()
+        if run is not None:  # omitted entirely for a scan that predates the manifest
+            doc["run"] = run
+        return json.dumps(doc, indent=2, default=str)
 
     # -------------------------------------------------------------- SARIF
     def to_sarif(self) -> str:
@@ -313,6 +376,7 @@ class ReportBuilder:
             L.append(f"- **Static-analysis exposure:** {md(self._static_risk_text(m))}")
         L.append("")
         L.append(self._coverage_md(m))
+        L.append(self._run_md())
         L.append(self._chains_md())
         L.append(self._exploitation_md())
         L.append(self._roadmap_md())
@@ -436,6 +500,35 @@ class ReportBuilder:
             "- **Trust rule:** only findings re-derived by an independent deterministic oracle "
             "are marked *confirmed*; external-scanner results are unvalidated leads."
         )
+        L.append("")
+        return "\n".join(L)
+
+    def _run_md(self) -> str:
+        """The run itself: stages, timings, counters. Empty when the scan has no manifest."""
+        run = self.run_summary()
+        if run is None:
+            return ""
+        L = ["## Run", ""]
+        L.append(
+            f"{run['stages_ok']} stage(s) ok, {run['stages_skipped']} skipped, "
+            f"{run['stages_errored']} errored · {run['total_stage_duration']} of stage time"
+        )
+        L.append("")
+        L.append("| Stage | Status | Time | Detail |")
+        L.append("| --- | --- | --- | --- |")
+        for st in run["stages"]:
+            detail = st["error"] or st["detail"]
+            L.append(
+                f"| {md_cell(st['name'])} | {md_cell(st['status'])} | {md_cell(st['duration'])} "
+                f"| {md_cell(detail) or '—'} |"
+            )
+        L.append("")
+        counters = run["counters"]
+        if counters:
+            pairs = ", ".join(f"{md(k)} {md(v)}" for k, v in sorted(counters.items()))
+            L.append(f"- **Counters:** {pairs}")
+        for w in run["warnings"]:
+            L.append(f"- **Warning:** {md(w)}")
         L.append("")
         return "\n".join(L)
 

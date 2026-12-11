@@ -88,6 +88,16 @@ All notable changes to Rampart are documented here. The format follows
   sast, exploitation, agents) a status, a duration and a one-line detail, plus counters for
   endpoints tested, hypotheses, findings, pages crawled, requests denied and whether the scan
   completed. A run that found nothing is now distinguishable from a run that skipped a stage.
+- **The run manifest is in the report, not only beside it.** The manifest records what each stage
+  did, how long it took and the counters that show a scan looked at something, but it was only
+  written to `manifest.json` next to the evidence - so the report, the artifact anyone actually
+  reads, still could not distinguish a clean target from a scan that skipped a stage or crashed
+  halfway. Markdown, HTML and JSON reports now carry the run: a per-stage table with status,
+  duration and detail (a skipped stage says why, a failed one shows its error), the counters, and
+  the warnings, with a "2 stage(s) ok, 1 skipped, 1 errored" line up top. Counters render one per
+  row so a value cannot be read against the neighbouring label, and the browser pass reports
+  `browser_endpoints` (what it actually counts) rather than `browser_pages`. A scan recorded before
+  the manifest existed renders exactly as before, with no empty section.
 - **Finding-driven escalation (`--deep`).** A *confirmed* finding now deterministically spawns
   bounded, deduped, oracle-proven follow-up tests — the other injection classes on a parameter
   proven to be a live sink (the initial sweep only proposes SSRF/CMDI/traversal/redirect when the
