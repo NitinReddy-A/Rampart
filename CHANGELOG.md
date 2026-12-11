@@ -7,6 +7,17 @@ All notable changes to Rampart are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Baseline / diff mode for the CI gate (`--baseline`, `--baseline-out`).** A gate that fails on
+  findings a repository already has can never be switched on, so teams either skip it or accept a
+  permanently red build. `--baseline-out` records this run's findings as a baseline;
+  `--baseline` compares a later run against it and prints `N new · N known · N no longer seen`,
+  naming each new finding. With `--ci`, only findings that are not in the baseline can breach
+  `--fail-on`, so inherited debt stops blocking a build while a regression still fails it. The
+  fingerprint is vulnerability class + endpoint + parameter + the engine's dedupe key, never the
+  finding id, timestamp or evidence hash, so it is stable across reruns and still tells two
+  different bugs on one endpoint apart; findings fixed since the baseline are reported as no
+  longer seen. A baseline that is missing, not JSON, or from another baseline version exits `2`
+  instead of passing quietly.
 - **Request bodies and path parameters are tested, not just query strings.** Web hypotheses were
   enumerated from query parameters only, so a JSON body on a POST or an identifier inside the
   path was never fuzzed. Each hypothesis now records where its parameter lives (`param_in`:
