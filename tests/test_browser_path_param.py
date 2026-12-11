@@ -23,7 +23,9 @@ class _RecordingDriver:
     def __init__(self):
         self.urls: list[str] = []
 
-    def render(self, url, allow=None, on_request=None):
+    def render(self, url, headers=None, allow=None, on_request=None):
+        # headers is accepted because the oracles pass the scope account's auth header; this double
+        # does not need it, but it must not be a reason for the suite to break once it is passed.
         self.urls.append(url)
         executed = "onerror" in url or "__rampart_xss" in url
         return RenderResult(url=url, executed_markers=[DOMXSS_TOKEN] if executed else [])
