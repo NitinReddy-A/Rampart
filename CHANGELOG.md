@@ -144,6 +144,12 @@ All notable changes to Rampart are documented here. The format follows
   the docs quote is now the one the registry holds (15), and `tests/test_docs_claims.py` fails if a
   class advertised as oracle-proven has no oracle registered, if a registered oracle is missing from
   COVERAGE.md, or if the quoted count drifts from the registry.
+- **`docs/COVERAGE.md` now says what a body probe actually sends.** The parameter-coverage
+  paragraph claimed query, body and path parameters were covered alike and left body probes out
+  of the `--active` gate, when a body probe is a POST (Tier 2) and the HTTP oracles send it as a
+  JSON body carrying that one parameter, without reading the form's `enctype` or replaying the
+  endpoint's other fields. The doc now states the gate, the two things a reader could otherwise
+  assume are covered and are not, and the browser pass as the exception that submits a real form.
 - **A typo in a scope file can no longer widen the authorization.** Unknown keys are rejected at
   the top level and inside `scope`, `out_of_scope`, `in_scope` entries, `authorization`,
   `test_accounts` and `notify`, so a misspelled `paths_include` or `path_exclude` fails the run
