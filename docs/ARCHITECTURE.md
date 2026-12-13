@@ -85,7 +85,7 @@ is in [COVERAGE.md](COVERAGE.md).
 | `rampart/apiscan/` | HTTP verb-tampering + GraphQL depth. |
 | `rampart/grpc_scan/` | gRPC reflection exposure + per-RPC method checks. |
 | `rampart/oob/` | Out-of-band collaborator for blind SSRF/XXE. |
-| `rampart/browser/` | Headless-browser engine: JS/DOM and fetch/XHR discovery, and execution-proven DOM, stored, path-parameter and request-body XSS, rendered as the scope's test account when one is configured. |
+| `rampart/browser/` | Headless-browser engine: JS/DOM and fetch/XHR discovery, and execution-proven DOM, stored and path-parameter XSS. Every render carries the scope test account's auth header when one is configured, so a bug behind the login is reachable. The request-body pass is the exception: it submits its form anonymously, and needs `--active` because the submit is a write. |
 | `rampart/llm/` | OWASP LLM Top 10 probes for an authorized LLM endpoint — 4 of the risk categories (LLM01 prompt injection + jailbreak, LLM05 improper output handling, LLM07/LLM02 leakage). |
 
 ### Reason, exploit, report
