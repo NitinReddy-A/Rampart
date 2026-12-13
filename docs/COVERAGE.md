@@ -139,10 +139,17 @@ Stated plainly so expectations are correct:
   scope-gated by the same `allow` predicate the engine's route-guard enforces — an out-of-scope link
   or request is never navigated, collected, or added to the model.
 - **Parameter coverage follows the endpoint's parameters.** Web hypotheses are generated for query,
-  body and path parameters alike (path values are percent-encoded so the request line stays valid),
-  but only for parameters the model actually knows: a body field the crawl never saw in a form is not
-  guessed. Tier-2 classes (stored XSS, second-order SQLi) are recorded and held back unless `--active`
-  is given.
+  body and path parameters, but only for parameters the model actually knows: a query or path
+  parameter nothing discovered is not guessed, and neither is a body field. Path values are
+  percent-encoded so the request line stays valid. A body probe is a POST, so it is a state-changing
+  probe (Tier 2) and runs only under `--active`, like the other Tier-2 classes (stored XSS,
+  second-order SQLi).
+- **What a body probe actually sends.** The crawl records a non-GET form's input names as `in: body`
+  without reading the form's `enctype`, and the HTTP oracles send the probe as a **JSON** body
+  carrying that one parameter. Two consequences: a field on a form-encoded endpoint is probed with a
+  JSON body the server may ignore, and the endpoint's other fields are not replayed, so an endpoint
+  that validates its whole body can reject the probe before it reaches the sink. Body-borne XSS is
+  the exception — the browser pass submits a real form.
 - **No general authentication-protocol suite.** No OAuth / OIDC / SAML / MFA / session-management
   testing. Auth coverage is limited to JWT `alg=none` and (via `--authz`) weak JWT signing secret and
   expiry-not-enforced.

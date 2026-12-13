@@ -46,9 +46,9 @@ Two invariants, enforced in code, not prompts:
 
 - The full safety choke-point + append-only, hash-chained, tamper-evident audit log, with a shared
   admission guard for the engines that open their own connections.
-- 14 oracle-validated runtime classes (IDOR/BOLA, BFLA, SQLi, XSS, SSTI, SSRF, command injection,
+- 15 oracle-validated runtime classes (IDOR/BOLA, BFLA, SQLi, XSS, SSTI, SSRF, command injection,
   path traversal, open redirect, host-header injection, JWT `alg=none`, excessive data exposure,
-  mass assignment, GraphQL introspection), each end-to-end: scope gate → app model → hypothesis →
+  mass assignment, GraphQL introspection, in-band XXE), each end-to-end: scope gate → app model → hypothesis →
   controlled probe → independent validation → schema-valid finding (CWE + CVSS 4.0 + evidence
   bundle) → advisory patch (never auto-merged) → retest → `Fixed`/`Regression`.
 - Built-in misconfiguration, header and sensitive-file checks; deep auth, API-depth,
