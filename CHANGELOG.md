@@ -150,6 +150,14 @@ All notable changes to Rampart are documented here. The format follows
   JSON body carrying that one parameter, without reading the form's `enctype` or replaying the
   endpoint's other fields. The doc now states the gate, the two things a reader could otherwise
   assume are covered and are not, and the browser pass as the exception that submits a real form.
+- **`docs/COVERAGE.md` files blind SSRF and blind XXE in the tier the code puts them in.** Both rows
+  sat under `single-reproduction` while their own evidence read "a second independently injected
+  token that must also call back ... `reproductions=2`", which is the oracle-proven bar. The code
+  has required two independent callbacks since the out-of-band fix, so the rows move up to
+  `oracle-proven`, `rampart/oob/` joins that tier's sources, and the tier they left is renamed
+  `single-observation` because the only row still in it (gRPC server reflection) is a single
+  deterministic observation with no reproduction count. No behaviour changes; a reader comparing
+  the tiers with the rows would have found the two disagreeing.
 - **A typo in a scope file can no longer widen the authorization.** Unknown keys are rejected at
   the top level and inside `scope`, `out_of_scope`, `in_scope` entries, `authorization`,
   `test_accounts` and `notify`, so a misspelled `paths_include` or `path_exclude` fails the run

@@ -13,8 +13,8 @@ result is proven:
 
 | Tier | What it means |
 | --- | --- |
-| **oracle-proven** | An independent oracle (a component separate from the discoverer) re-derives the result from a clean state with a **probe + a negative control + 2 or more reproductions**. Only these may carry `confidence=confirmed` through the validator. Source: `rampart/validation/`, `rampart/browser/`. |
-| **single-reproduction** | Confirmed, but on **one reproduction plus a negative control** (out-of-band callback) or a **single deterministic observation** (gRPC reflection either lists services or it does not). Source: `rampart/oob/`, `rampart/grpc_scan/`. |
+| **oracle-proven** | An independent oracle (a component separate from the discoverer) re-derives the result from a clean state with a **probe + a negative control + 2 or more reproductions**. Only these may carry `confidence=confirmed` through the validator. Source: `rampart/validation/`, `rampart/browser/`, `rampart/oob/`. |
+| **single-observation** | Confirmed by a **single deterministic observation** rather than a reproduction count (gRPC reflection either lists services or it does not). Out-of-band blind SSRF/XXE used to sit here; they now need a second, independently injected callback, so they are **oracle-proven**. Source: `rampart/grpc_scan/`. |
 | **observation** | The observation *is* the oracle (a header is present or absent; a service accepts a TCP connection or not), re-checked on a **second request/connect**. Source: `rampart/scanners/`, `rampart/infra/`. |
 | **static** | Present in source/config; evidence-backed but **not proven at runtime** (`validated=False`). Source: `rampart/sast/`, `rampart/sca/`, `rampart/iac/`. |
 | **indicator / lead** | A human-review signal that is deliberately **never auto-confirmed** (partial detectors, passive indicators, external-scanner output). |
@@ -46,15 +46,15 @@ The default reproduction count is 2.
 | DOM-based XSS | `DOM_XSS` | `rampart/browser/engine.py` | **execution**-proven in headless Chromium, 2+ renders + benign control, on query **and path** parameters; needs `--browser` (Playwright). Runs via the browser side-channel guard, not the HTTP pipeline. |
 | Body-borne XSS | `XSS` | `rampart/browser/engine.py` | **execution**-proven by a real form POST in headless Chromium, 2+ renders + benign control; covers a body value that executes in a JS/attribute context where the served HTML shows no unescaped markup. Needs `--browser` and `--active` (the probe is a write). |
 | Stored XSS | `STORED_XSS` | `rampart/browser/engine.py` | execution-proven on fresh reads, 2+ loads; needs `--browser`. Caller performs the write. |
+| Blind SSRF | `SSRF` | `rampart/oob/blind.py` | out-of-band callback for a unique token, a second independently injected token that must also call back, + a never-injected control token that stays silent; `reproductions=2`. Needs `--oob`. |
+| Blind XXE | `XXE` | `rampart/oob/blind.py` | external-entity callback, a second fresh entity that must also call back, + silent control token; `reproductions=2`. Needs `--oob`. An endpoint that reflects the parsed document is covered by the in-band `XXE` oracle instead. |
 
 A class with **no** registered oracle can never be confirmed (fail-closed, `validator.py`).
 
-### single-reproduction (one reproduction + control, or a single deterministic observation)
+### single-observation (one deterministic observation, no reproduction count)
 
 | Class | `vuln_class` | Source | Evidence |
 | --- | --- | --- | --- |
-| Blind SSRF | `SSRF` | `rampart/oob/blind.py` | out-of-band callback for a unique token, a second independently injected token that must also call back, + a never-injected control token that stays silent; `reproductions=2`. Needs `--oob`. |
-| Blind XXE | `XXE` | `rampart/oob/blind.py` | external-entity callback, a second fresh entity that must also call back, + silent control token; `reproductions=2`. Needs `--oob`. An endpoint that reflects the parsed document is covered by the in-band `XXE` oracle instead. |
 | gRPC server reflection | `information-disclosure` | `rampart/grpc_scan/scan.py` | reflection lists services (a single deterministic observation); `reproductions=1`. Needs `--grpc`. |
 
 gRPC also emits, under `--grpc --active`, a `GRPC_UNAUTH_METHOD` finding that **is** oracle-grade
