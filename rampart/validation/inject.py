@@ -15,6 +15,8 @@ oracle that builds its own path or its own body (BOLA, mass assignment) passes t
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 _BODY_LOCATIONS = ("body", "json", "form")
 
 
@@ -49,6 +51,7 @@ class LocatedRunner:
         hyp = hyp or {}
         self._location = str(hyp.get("param_in") or "query").strip().lower()
         self._param = str(hyp.get("selector_param") or "")
+        self._encoding = str(hyp.get("param_encoding") or "").strip().lower()
 
     # ------------------------------------------------------------------ helpers
     def _owns(self, query) -> bool:
@@ -62,6 +65,17 @@ class LocatedRunner:
         if self._location == "path":
             return self._inner.get(fill_path(path, self._param, value), session=session, **kw)
         if self._location in _BODY_LOCATIONS:
+            if self._encoding == "form":
+                # The endpoint reads urlencoded fields; a JSON body would be ignored and the
+                # probe would never reach the sink.
+                body = urlencode({self._param: value})
+                return self._inner.post(
+                    path,
+                    body,
+                    session=session,
+                    content_type="application/x-www-form-urlencoded",
+                    **kw,
+                )
             return self._inner.post(path, {self._param: value}, session=session, **kw)
         return self._inner.get(path, session=session, query=query, **kw)
 

@@ -135,6 +135,13 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **A form-encoded body probe is sent form-encoded.** The crawl recorded a non-GET form's input
+  names as `in: body` without reading the form's `enctype`, and the oracles sent the probe as JSON.
+  A server that reads form fields ignored that body, the probe never reached the sink, and a
+  vulnerable endpoint was reported clean. The crawl now records the encoding (a form with no
+  `enctype` submits `application/x-www-form-urlencoded`, which is the browser's default, not JSON),
+  the hypothesis carries it, and the validator sends the probe urlencoded for a form endpoint and
+  as JSON for a JSON one. The endpoint's other fields are still not replayed.
 - **The docs no longer understate or overstate coverage.** `docs/COVERAGE.md` is the
   authoritative list and the other docs had drifted from it: README's class table omitted in-band
   XXE and the time-based (blind) branches, its exceptions paragraph still said out-of-band blind
