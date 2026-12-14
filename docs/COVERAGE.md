@@ -144,12 +144,13 @@ Stated plainly so expectations are correct:
   percent-encoded so the request line stays valid. A body probe is a POST, so it is a state-changing
   probe (Tier 2) and runs only under `--active`, like the other Tier-2 classes (stored XSS,
   second-order SQLi).
-- **What a body probe actually sends.** The crawl records a non-GET form's input names as `in: body`
-  without reading the form's `enctype`, and the HTTP oracles send the probe as a **JSON** body
-  carrying that one parameter. Two consequences: a field on a form-encoded endpoint is probed with a
-  JSON body the server may ignore, and the endpoint's other fields are not replayed, so an endpoint
-  that validates its whole body can reject the probe before it reaches the sink. Body-borne XSS is
-  the exception — the browser pass submits a real form.
+- **What a body probe actually sends.** The crawl reads a form's `enctype` (and treats a form with
+  none as `application/x-www-form-urlencoded`, which is what a browser submits), so a body
+  parameter is probed in the encoding its endpoint reads: urlencoded for a form endpoint, JSON for
+  a JSON one. One limitation remains: the probe carries the one parameter under test and does not
+  replay the endpoint's other fields, so an endpoint that validates its whole body can still reject
+  the probe before it reaches the sink. Body-borne XSS is the exception — the browser pass submits
+  a real form.
 - **No general authentication-protocol suite.** No OAuth / OIDC / SAML / MFA / session-management
   testing. Auth coverage is limited to JWT `alg=none` and (via `--authz`) weak JWT signing secret and
   expiry-not-enforced.

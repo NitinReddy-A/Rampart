@@ -331,6 +331,9 @@ class DeterministicProvider(IntelligenceProvider):
                     "endpoint_path": path,
                     "selector_param": name,
                     "param_in": p["in"],
+                    # A body parameter carries how the body is encoded, so the probe is sent
+                    # the way the endpoint actually reads it.
+                    "param_encoding": p.get("encoding") or "",
                     # A body field or a non-GET method means a state-changing probe: Tier 2.
                     "requires_tier": 2 if (method != "GET" or p["in"] == "body") else 1,
                 }
