@@ -116,7 +116,9 @@ def test_the_hypothesis_carries_the_body_encoding():
 
 def test_a_form_encoded_body_probe_is_urlencoded_not_json():
     inner = _RecordingRunner()
-    runner = LocatedRunner(inner, {"param_in": "body", "param_encoding": "form", "selector_param": "username"})
+    runner = LocatedRunner(
+        inner, {"param_in": "body", "param_encoding": "form", "selector_param": "username"}
+    )
     runner.get("/login", query={"username": "a b'c"}, session=None)
     assert inner.posts, "the probe must be sent as a POST"
     sent = inner.posts[0]
