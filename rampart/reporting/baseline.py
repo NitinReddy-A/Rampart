@@ -15,19 +15,31 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from ..util import now_iso, sha256_hex
 
-BASELINE_VERSION = 1
+#: v2 derives the endpoint from the URL's path, so a baseline survives the target's port or
+#: scheme changing. v1 hashed the whole URL and is refused rather than silently mismatching.
+BASELINE_VERSION = 2
 
 
 def _endpoint_of(finding) -> tuple[str, str]:
-    """(path, parameter) for a finding, whether it is a dataclass or a report dict."""
+    """(path, parameter) for a finding, whether it is a dataclass or a report dict.
+
+    Findings record their endpoint as a full URL (``http://host:port/api/x``), and a scan of the
+    same target on another port, or over https instead of http, is the same endpoint. Only the
+    path identifies it, so the scheme, host and port are dropped here; keeping them made every
+    finding "new" whenever a CI target moved off a fixed port.
+    """
     ep = finding.get("endpoint") if isinstance(finding, dict) else getattr(finding, "endpoint", None)
     ep = ep or {}
-    path = str(ep.get("path") or ep.get("url") or ep.get("endpoint") or "")
+    path = str(ep.get("path") or "")
+    if not path:
+        raw = str(ep.get("url") or ep.get("endpoint") or "")
+        path = urlsplit(raw).path if "://" in raw else raw
     param = str(ep.get("parameter") or ep.get("param") or "")
-    return path, param
+    return path or "/", param
 
 
 def fingerprint(finding) -> str:
