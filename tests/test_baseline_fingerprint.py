@@ -36,9 +36,7 @@ def test_http_and_https_are_the_same_endpoint():
 
 
 def test_a_recorded_path_and_a_full_url_agree():
-    assert fingerprint(_finding(path="/api/x")) == fingerprint(
-        _finding(url="http://127.0.0.1:8080/api/x")
-    )
+    assert fingerprint(_finding(path="/api/x")) == fingerprint(_finding(url="http://127.0.0.1:8080/api/x"))
 
 
 def test_different_paths_stay_different():
@@ -46,8 +44,18 @@ def test_different_paths_stay_different():
 
 
 def test_a_dedupe_key_still_wins_over_the_endpoint():
-    a = {"vuln_class": "XSS", "title": "t", "dedupe_key": "app:XSS:/api/s", "endpoint": {"url": "http://h:1/api/s"}}
-    b = {"vuln_class": "XSS", "title": "t", "dedupe_key": "app:XSS:/api/s", "endpoint": {"url": "http://h:9/api/s"}}
+    a = {
+        "vuln_class": "XSS",
+        "title": "t",
+        "dedupe_key": "app:XSS:/api/s",
+        "endpoint": {"url": "http://h:1/api/s"},
+    }
+    b = {
+        "vuln_class": "XSS",
+        "title": "t",
+        "dedupe_key": "app:XSS:/api/s",
+        "endpoint": {"url": "http://h:9/api/s"},
+    }
     assert fingerprint(a) == fingerprint(b)
 
 
