@@ -31,13 +31,16 @@ def _endpoint_of(finding) -> tuple[str, str]:
     same target on another port, or over https instead of http, is the same endpoint. Only the
     path identifies it, so the scheme, host and port are dropped here; keeping them made every
     finding "new" whenever a CI target moved off a fixed port.
+
+    The query string goes with them, and every value is split the same way whether it is a full
+    URL or a bare path, so the two agree: two findings that differ only in query parameters share
+    a fingerprint. A parameter-level bug is already separated by the parameter name below and by
+    the engine's dedupe key, so this collapses duplicates rather than distinct bugs.
     """
     ep = finding.get("endpoint") if isinstance(finding, dict) else getattr(finding, "endpoint", None)
     ep = ep or {}
-    path = str(ep.get("path") or "")
-    if not path:
-        raw = str(ep.get("url") or ep.get("endpoint") or "")
-        path = urlsplit(raw).path if "://" in raw else raw
+    raw = str(ep.get("path") or ep.get("url") or ep.get("endpoint") or "")
+    path = urlsplit(raw).path if raw else ""
     param = str(ep.get("parameter") or ep.get("param") or "")
     return path or "/", param
 

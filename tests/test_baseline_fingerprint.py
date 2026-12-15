@@ -73,3 +73,19 @@ def test_a_current_baseline_round_trips(tmp_path):
     saved.save(str(path))
     assert Baseline.load(str(path)).fingerprints() == saved.fingerprints()
     assert BASELINE_VERSION == 2
+
+
+def test_a_bare_path_and_a_full_url_agree_even_with_a_query_string():
+    # The endpoint is the path. A recorded bare path carrying a query and the same endpoint as a
+    # full URL have to land on one fingerprint, or the fix only covers half the recordings.
+    assert fingerprint(_finding(path="/api/x?term=1")) == fingerprint(
+        _finding(url="http://127.0.0.1:8080/api/x?term=1")
+    )
+
+
+def test_the_query_string_does_not_change_the_fingerprint():
+    # Deliberate: fingerprints ignore query parameters, so two findings that differ only there
+    # collapse to one. That was already true of full-URL findings before this change.
+    one = _finding(url="http://h:1/api/x?term=1")
+    two = _finding(url="http://h:1/api/x?term=2")
+    assert fingerprint(one) == fingerprint(two)
