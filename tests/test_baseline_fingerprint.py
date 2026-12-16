@@ -72,7 +72,7 @@ def test_a_current_baseline_round_trips(tmp_path):
     saved = Baseline.from_findings([_finding(url="http://h:1/api/x")])
     saved.save(str(path))
     assert Baseline.load(str(path)).fingerprints() == saved.fingerprints()
-    assert BASELINE_VERSION == 2
+    assert BASELINE_VERSION == 3
 
 
 def test_a_bare_path_and_a_full_url_agree_even_with_a_query_string():

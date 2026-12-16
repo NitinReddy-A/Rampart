@@ -135,6 +135,14 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **The CI baseline no longer lets a dropped candidate mask a real finding.** The baseline recorded
+  every finding a run produced, so a candidate the gate dropped became "known" forever, and a later
+  real finding on that same endpoint matched the baseline and passed the gate. Only confirmed
+  findings count as known now. The candidates a run dropped are still recorded, but only so that a
+  later run that confirms one of them on retest reads as a promotion - logged, and not failing an
+  unchanged target - instead of as a regression. Anything else newly confirmed fails, which is what
+  catches a real regression. Baselines written by an earlier build are refused with their version
+  named; regenerate one with `--baseline-out`.
 - **A baseline fingerprint follows the endpoint, not the URL it was scanned on.** The fingerprint
   hashed the endpoint as recorded, which for most findings is the full URL, so the same target
   reached on another port or over https instead of http made every finding look new and failed the

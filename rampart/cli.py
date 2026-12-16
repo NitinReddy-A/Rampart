@@ -494,17 +494,22 @@ def cmd_test(args, parser=None, mode=None):
             _err(f"baseline not usable: {_clean(str(e))}")
             return 2
         d = diff(rb.findings, base)
-        known_fps = {e["fingerprint"] for e in base.entries if e.get("fingerprint")}
+        # A dropped candidate that a later run confirms on retest is a promotion, not a new
+        # finding: it is logged, and it does not fail the gate on an unchanged target.
+        known_fps = base.fingerprints() | base.dropped_fingerprints()
         counts = d.summary()
         colour = yellow if counts["new"] else green
         print(
             colour(
-                f"  baseline: {counts['new']} new · {counts['known']} known · {counts['fixed']} no longer seen"
+                f"  baseline: {counts['new']} new · {counts['known']} known · "
+                f"{counts['promoted']} promoted on retest · {counts['fixed']} no longer seen"
             )
             + dim(f"  ({baseline_path})")
         )
         for f in d.new:
             print(red("    new: ") + f"{_clean(f.vuln_class)} {_clean(f.title)}")
+        for f in d.promoted:
+            print(yellow("    promoted: ") + f"{_clean(f.vuln_class)} {_clean(f.title)}")
         eng.manifest.counters["findings_new"] = counts["new"]
         eng.manifest.counters["findings_known"] = counts["known"]
     if baseline_out:
