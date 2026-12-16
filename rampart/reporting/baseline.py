@@ -98,9 +98,7 @@ class Baseline:
     def fingerprints(self) -> set[str]:
         """The confirmed findings the repository already has."""
         return {
-            e["fingerprint"]
-            for e in self.entries
-            if e.get("fingerprint") and e.get("state") != "dropped"
+            e["fingerprint"] for e in self.entries if e.get("fingerprint") and e.get("state") != "dropped"
         }
 
     def dropped_fingerprints(self) -> set[str]:
@@ -171,8 +169,6 @@ def diff(current_findings, baseline: Baseline) -> DiffResult:
         else:
             result.new.append(f)
     result.fixed = [
-        e
-        for e in baseline.entries
-        if e.get("state") != "dropped" and e.get("fingerprint") not in seen
+        e for e in baseline.entries if e.get("state") != "dropped" and e.get("fingerprint") not in seen
     ]
     return result
