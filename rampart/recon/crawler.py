@@ -61,6 +61,10 @@ class _LinkFormParser(HTMLParser):
             self._cur = {
                 "action": a.get("action", ""),
                 "method": (a.get("method") or "GET").upper(),
+                # The enctype decides how the browser encodes the body, and therefore how a
+                # probe has to be sent: a form endpoint that only reads urlencoded fields
+                # ignores a JSON body.
+                "enctype": (a.get("enctype") or "").split(";")[0].strip().lower(),
                 "inputs": [],
             }
         elif tag in ("input", "textarea", "select") and self._cur is not None and a.get("name"):
@@ -84,6 +88,25 @@ def _slug(method: str, path: str) -> str:
 
     core = re.sub(r"[^a-z0-9]+", "_", path.lower()).strip("_") or "root"
     return f"ep_{core}_{method.lower()}"
+
+
+_FORM_ENCODINGS = {
+    "application/x-www-form-urlencoded": "form",
+    "multipart/form-data": "form",
+    "application/json": "json",
+    "text/plain": "text",
+}
+
+
+def _body_encoding(form: dict) -> str:
+    """How this form's body is encoded, as a probe must send it.
+
+    An HTML form with no ``enctype`` submits ``application/x-www-form-urlencoded``, so the
+    default for a non-GET form is ``form``, not JSON. Getting this wrong is not cosmetic: a
+    server that only reads form fields ignores a JSON body, the probe reaches no sink, and a
+    vulnerable endpoint is reported clean.
+    """
+    return _FORM_ENCODINGS.get((form.get("enctype") or "").strip().lower(), "form")
 
 
 class Crawler:
@@ -134,7 +157,7 @@ class Crawler:
         tech: set[str] = set()
         queue: list[tuple[str, int]] = [(s, 0) for s in (seeds or ["/"])]
 
-        def _record(method, path, params):
+        def _record(method, path, params, body_encoding=None):
             # Concrete paths collapse to templates: /orders/1043 and /orders/1044 are one
             # endpoint with a path parameter, which is what an IDOR check needs to exist.
             tmpl, path_params = template_key(path)
@@ -152,7 +175,11 @@ class Crawler:
                     have.add((pp["name"], pp["in"]))
             for name, loc in params:
                 if (name, loc) not in have:
-                    ep.parameters.append({"name": name, "in": loc, "type": "string"})
+                    entry = {"name": name, "in": loc, "type": "string"}
+                    # Only a body parameter has an encoding; a query string has exactly one.
+                    if loc == "body" and body_encoding:
+                        entry["encoding"] = body_encoding
+                    ep.parameters.append(entry)
                     have.add((name, loc))
 
         while queue and result.pages_visited < self.max_pages:
@@ -205,7 +232,12 @@ class Crawler:
                     continue
                 fpath, _ = _split_pq(fp)
                 loc = "query" if form["method"] == "GET" else "body"
-                _record(form["method"], fpath, [(n, loc) for n in form["inputs"]])
+                _record(
+                    form["method"],
+                    fpath,
+                    [(n, loc) for n in form["inputs"]],
+                    body_encoding=None if loc == "query" else _body_encoding(form),
+                )
 
             # links -> enqueue + record query params
             for href in parser.links:
