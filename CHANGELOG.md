@@ -139,6 +139,12 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **A baseline fingerprint follows the endpoint, not the URL it was scanned on.** The fingerprint
+  hashed the endpoint as recorded, which for most findings is the full URL, so the same target
+  reached on another port or over https instead of http made every finding look new and failed the
+  gate on every run. Only the path identifies the endpoint now, and a recorded `path` and a full
+  URL agree. That changes the basis, so baselines written by the previous build are refused with
+  their version named instead of silently mismatching; regenerate one with `--baseline-out`.
 - **A form-encoded body probe is sent form-encoded.** The crawl recorded a non-GET form's input
   names as `in: body` without reading the form's `enctype`, and the oracles sent the probe as JSON.
   A server that reads form fields ignored that body, the probe never reached the sink, and a
