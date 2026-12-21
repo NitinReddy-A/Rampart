@@ -139,6 +139,12 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **A path probe replaces the segment its parameter occupies, not just the last one.** On a
+  concrete path such as `/orders/1043/items` the probe went to `/orders/1043/<payload>` - a
+  different resource, usually a 404 - so a path parameter that does not sit at the end of the path
+  was never actually tested. The crawl already records the concrete segment it saw, and the
+  hypothesis now carries it, so that segment is the one replaced. An example that is missing or
+  appears more than once falls back to the last segment rather than guessing.
 - **A baseline fingerprint follows the endpoint, not the URL it was scanned on.** The fingerprint
   hashed the endpoint as recorded, which for most findings is the full URL, so the same target
   reached on another port or over https instead of http made every finding look new and failed the
