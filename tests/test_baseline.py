@@ -13,12 +13,17 @@ from rampart.reporting.baseline import Baseline, diff, fingerprint
 
 
 def _finding(vuln_class="sqli", path="/search", param="q", title="SQL injection", dedupe_key=""):
+    # A finding a run actually produces is validated and open. The status is spelled out here
+    # because a baseline counts only confirmed findings as known, and remembers a dropped
+    # candidate only so that a later confirmation reads as a promotion rather than as new.
     return {
         "vuln_class": vuln_class,
         "title": title,
         "severity": "high",
         "dedupe_key": dedupe_key,
         "endpoint": {"path": path, "parameter": param},
+        "verification": {"validated": True},
+        "state": "Validated",
     }
 
 
@@ -62,7 +67,7 @@ def test_diff_splits_new_known_and_fixed():
     base = Baseline.from_findings([_finding(), _finding(vuln_class="ssrf", path="/fetch")])
     current = [_finding(), _finding(vuln_class="xss", path="/comment", title="XSS")]
     d = diff(current, base)
-    assert d.summary() == {"new": 1, "known": 1, "fixed": 1}
+    assert d.summary() == {"new": 1, "known": 1, "promoted": 0, "fixed": 1}
     assert d.new[0]["vuln_class"] == "xss"
     assert d.fixed[0]["vuln_class"] == "ssrf"
 

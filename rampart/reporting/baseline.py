@@ -18,10 +18,13 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from ..util import now_iso, sha256_hex
+from .status import is_confirmed
 
 #: v2 derives the endpoint from the URL's path, so a baseline survives the target's port or
-#: scheme changing. v1 hashed the whole URL and is refused rather than silently mismatching.
-BASELINE_VERSION = 2
+#: scheme changing. v3 records whether each entry was a confirmed finding or a dropped candidate,
+#: so a candidate can no longer mask a later real finding. Older versions are refused rather than
+#: silently mismatching.
+BASELINE_VERSION = 3
 
 
 def _endpoint_of(finding) -> tuple[str, str]:
@@ -71,6 +74,12 @@ class Baseline:
 
     @classmethod
     def from_findings(cls, findings) -> Baseline:
+        """Record every finding the run produced, marked confirmed or dropped.
+
+        Both are recorded, for different reasons: a confirmed one is debt the repository has, and
+        a dropped candidate is remembered so that if a later run confirms it on retest the gate can
+        call it a promotion instead of a new finding. Only the confirmed ones count as known.
+        """
         entries = []
         for f in findings:
             path, param = _endpoint_of(f)
@@ -81,12 +90,22 @@ class Baseline:
                     "endpoint": path,
                     "parameter": param,
                     "severity": (f.get("severity") if isinstance(f, dict) else f.severity) or "",
+                    "state": "confirmed" if is_confirmed(f) else "dropped",
                 }
             )
         return cls(entries=entries)
 
     def fingerprints(self) -> set[str]:
-        return {e["fingerprint"] for e in self.entries if e.get("fingerprint")}
+        """The confirmed findings the repository already has."""
+        return {
+            e["fingerprint"] for e in self.entries if e.get("fingerprint") and e.get("state") != "dropped"
+        }
+
+    def dropped_fingerprints(self) -> set[str]:
+        """Candidates the previous run dropped: confirmed later, that is a promotion, not new."""
+        return {
+            e["fingerprint"] for e in self.entries if e.get("fingerprint") and e.get("state") == "dropped"
+        }
 
     def save(self, path: str) -> str:
         os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
@@ -115,24 +134,41 @@ class Baseline:
 class DiffResult:
     new: list = field(default_factory=list)
     known: list = field(default_factory=list)
+    promoted: list = field(default_factory=list)  # dropped last run, confirmed now on retest
     fixed: list = field(default_factory=list)  # in the baseline, not seen now
 
     def summary(self) -> dict:
-        return {"new": len(self.new), "known": len(self.known), "fixed": len(self.fixed)}
+        return {
+            "new": len(self.new),
+            "known": len(self.known),
+            "promoted": len(self.promoted),
+            "fixed": len(self.fixed),
+        }
 
 
 def diff(current_findings, baseline: Baseline) -> DiffResult:
-    """Split the current findings into new and already-known, and say what the baseline had
-    that this run no longer sees."""
+    """Split the current findings into new, already-known and promoted on retest, and say what
+    the baseline had that this run no longer confirms.
+
+    Only confirmed findings are compared: a candidate that this run dropped again is not news, and
+    a candidate the baseline dropped that is confirmed now is a promotion, not a regression.
+    """
     known_fps = baseline.fingerprints()
+    dropped_fps = baseline.dropped_fingerprints()
     seen: set[str] = set()
     result = DiffResult()
     for f in current_findings:
+        if not is_confirmed(f):
+            continue
         fp = fingerprint(f)
+        seen.add(fp)
         if fp in known_fps:
             result.known.append(f)
+        elif fp in dropped_fps:
+            result.promoted.append(f)
         else:
             result.new.append(f)
-        seen.add(fp)
-    result.fixed = [e for e in baseline.entries if e.get("fingerprint") not in seen]
+    result.fixed = [
+        e for e in baseline.entries if e.get("state") != "dropped" and e.get("fingerprint") not in seen
+    ]
     return result
