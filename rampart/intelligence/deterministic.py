@@ -334,6 +334,8 @@ class DeterministicProvider(IntelligenceProvider):
                     # A body parameter carries how the body is encoded, so the probe is sent
                     # the way the endpoint actually reads it.
                     "param_encoding": p.get("encoding") or "",
+                    # The concrete segment the crawl saw, so a concrete path replaces the right one.
+                    "param_example": p.get("example") or "",
                     # A body field or a non-GET method means a state-changing probe: Tier 2.
                     "requires_tier": 2 if (method != "GET" or p["in"] == "body") else 1,
                 }
