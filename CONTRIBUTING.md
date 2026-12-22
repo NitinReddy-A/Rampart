@@ -45,6 +45,14 @@ For exactly the tool versions CI uses, install the hash-pinned lock instead:
 Docker image only ever install from the hash-locked files (`--require-hashes`). To change a
 tool, edit its `requirements/*.in` source and run `make lock` (needs [uv](https://docs.astral.sh/uv/)).
 
+**A dependabot PR that touches `requirements/` needs its lock regenerated before review.** Dependabot's
+own output has shipped broken locks here twice: once leaving `requirements/ci.txt` on the old pin while
+`ci.in` moved, so CI installed a version nobody verified, and once regenerating `release.txt` without
+`--universal`, which silently dropped eight platform and Python-version packages including the Windows
+ones. Run the `make lock` command for the file it touched, and check that the diff moves only the package
+being bumped and that the package count is unchanged. If it is not, push the regenerated lock to the
+branch before asking for review.
+
 Optional extras, only if you're working on those parts:
 
 ```bash
