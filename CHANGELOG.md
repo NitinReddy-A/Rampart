@@ -139,6 +139,12 @@ All notable changes to Rampart are documented here. The format follows
   and still fully subject to the policy pipeline (`active` writes still require policy approval).
 
 ### Fixed
+- **A body probe carries the endpoint's other fields, so a validating endpoint still reaches the
+  sink.** The probe sent the one parameter under test, and an endpoint that validates its whole body
+  rejected the request before that value reached anything - a vulnerable endpoint reported clean.
+  The probe now sends the other body fields the crawl recorded for the same endpoint, filled with a
+  benign placeholder, alongside the value under test. Fields the crawl never saw are still not
+  guessed.
 - **A path probe replaces the segment its parameter occupies, not just the last one.** On a
   concrete path such as `/orders/1043/items` the probe went to `/orders/1043/<payload>` - a
   different resource, usually a 404 - so a path parameter that does not sit at the end of the path
