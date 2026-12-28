@@ -158,6 +158,15 @@ _MASS_ASSIGN_PATH_HINTS = (
 )
 
 
+def _body_siblings(endpoint: dict, name: str) -> list:
+    """The endpoint's other body field names, in the order the model recorded them."""
+    return [
+        str(q["name"])
+        for q in (endpoint.get("parameters") or [])
+        if q.get("in") == "body" and q.get("name") and str(q["name"]) != str(name)
+    ]
+
+
 class DeterministicProvider(IntelligenceProvider):
     name = "deterministic"
 
@@ -336,6 +345,10 @@ class DeterministicProvider(IntelligenceProvider):
                     "param_encoding": p.get("encoding") or "",
                     # The concrete segment the crawl saw, so a concrete path replaces the right one.
                     "param_example": p.get("example") or "",
+                    # The endpoint's other body fields, so a probe is a well-formed request: an
+                    # endpoint that validates its whole body would otherwise reject it before the
+                    # value under test ever reaches a sink.
+                    "param_siblings": _body_siblings(ep, name) if p["in"] == "body" else [],
                     # A body field or a non-GET method means a state-changing probe: Tier 2.
                     "requires_tier": 2 if (method != "GET" or p["in"] == "body") else 1,
                 }

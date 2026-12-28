@@ -147,10 +147,10 @@ Stated plainly so expectations are correct:
 - **What a body probe actually sends.** The crawl reads a form's `enctype` (and treats a form with
   none as `application/x-www-form-urlencoded`, which is what a browser submits), so a body
   parameter is probed in the encoding its endpoint reads: urlencoded for a form endpoint, JSON for
-  a JSON one. One limitation remains: the probe carries the one parameter under test and does not
-  replay the endpoint's other fields, so an endpoint that validates its whole body can still reject
-  the probe before it reaches the sink. Body-borne XSS is the exception — the browser pass submits
-  a real form.
+  a JSON one, and it carries the endpoint's other body fields filled with a benign placeholder, so
+  an endpoint that validates its whole body still reaches the field under test. Fields the model
+  never saw are not guessed, so a field no crawl or spec recorded is still not probed. Body-borne
+  XSS is the exception — the browser pass submits a real form.
 - **No general authentication-protocol suite.** No OAuth / OIDC / SAML / MFA / session-management
   testing. Auth coverage is limited to JWT `alg=none` and (via `--authz`) weak JWT signing secret and
   expiry-not-enforced.

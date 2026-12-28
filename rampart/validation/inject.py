@@ -18,6 +18,9 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 _BODY_LOCATIONS = ("body", "json", "form")
+#: A benign value for the endpoint's other body fields. Deliberately boring: it must satisfy a
+#: presence or type check without looking like an attack.
+_SIBLING_VALUE = "1"
 
 
 def fill_path(path: str, param: str, value: str, example: str | None = None) -> str:
@@ -63,6 +66,7 @@ class LocatedRunner:
         self._param = str(hyp.get("selector_param") or "")
         self._encoding = str(hyp.get("param_encoding") or "").strip().lower()
         self._example = str(hyp.get("param_example") or "")
+        self._siblings = [str(n) for n in (hyp.get("param_siblings") or []) if str(n)]
 
     # ------------------------------------------------------------------ helpers
     def _owns(self, query) -> bool:
@@ -77,18 +81,21 @@ class LocatedRunner:
             filled = fill_path(path, self._param, value, example=self._example)
             return self._inner.get(filled, session=session, **kw)
         if self._location in _BODY_LOCATIONS:
+            # The endpoint's other fields travel with the probe, filled with a benign value, so a
+            # request that validates its whole body still reaches the field under test.
+            fields = dict.fromkeys(self._siblings, _SIBLING_VALUE)
+            fields[self._param] = value
             if self._encoding == "form":
                 # The endpoint reads urlencoded fields; a JSON body would be ignored and the
                 # probe would never reach the sink.
-                body = urlencode({self._param: value})
                 return self._inner.post(
                     path,
-                    body,
+                    urlencode(fields),
                     session=session,
                     content_type="application/x-www-form-urlencoded",
                     **kw,
                 )
-            return self._inner.post(path, {self._param: value}, session=session, **kw)
+            return self._inner.post(path, fields, session=session, **kw)
         return self._inner.get(path, session=session, query=query, **kw)
 
     def post(self, path, json_body, **kw):
